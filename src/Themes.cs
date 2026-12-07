@@ -6,37 +6,38 @@ namespace DesktopTodo
 {
     internal sealed class ThemePalette
     {
-        internal readonly string Id, Name, Swatch;
+        internal readonly string Id, Name, Swatch, SettingsLight, SettingsDark;
         internal readonly string[] Light, Dark;
-        internal ThemePalette(string id, string name, string swatch, string[] light, string[] dark)
-        { Id = id; Name = name; Swatch = swatch; Light = light; Dark = dark; }
+        internal ThemePalette(string id, string name, string swatch, string settingsLight, string settingsDark, string[] light, string[] dark)
+        { Id = id; Name = name; Swatch = swatch; SettingsLight = settingsLight; SettingsDark = settingsDark; Light = light; Dark = dark; }
     }
 
     internal static class ThemeCatalog
     {
         internal static readonly string[] ResourceNames = { "CardBrush", "TextBrush", "MutedBrush", "LineBrush", "InputBrush", "AccentBrush", "HoverBrush" };
+        internal const string DefaultId = "graphite";
         internal static readonly ThemePalette[] All = {
-            new ThemePalette("graphite", "石墨", "#292927",
-                new[] { "#FAFAF8", "#292927", "#6F6F69", "#E5E5E0", "#FFFFFF", "#292927", "#EFEFED" },
-                new[] { "#202020", "#EEEEEC", "#A1A19A", "#393936", "#262625", "#ECECE7", "#30302E" }),
-            new ThemePalette("forest", "森屿", "#496456",
-                new[] { "#F8FAF7", "#282E29", "#687264", "#E2E7E0", "#FDFEFC", "#496456", "#EBF0E8" },
-                new[] { "#202421", "#EBEEE9", "#A1ADA0", "#373E36", "#272D27", "#B6C6BC", "#303830" }),
-            new ThemePalette("ocean", "海盐", "#4F6572",
-                new[] { "#F7F9FA", "#282D31", "#66727A", "#E1E6E8", "#FDFEFE", "#4F6572", "#EAF0F2" },
-                new[] { "#202325", "#ECEEF0", "#A3ACB0", "#373D40", "#272D30", "#BCC8CE", "#30373B" }),
-            new ThemePalette("coral", "珊瑚", "#82635D",
-                new[] { "#FAF8F6", "#302B29", "#766B66", "#E8E1DD", "#FFFEFD", "#82635D", "#F2EBE7" },
-                new[] { "#262221", "#F0ECE9", "#B2A7A1", "#443B38", "#302A28", "#D7BDB5", "#3A312D" }),
-            new ThemePalette("sun", "晴黄", "#796B4D",
-                new[] { "#FAF9F4", "#302D27", "#716C5F", "#E7E4D9", "#FFFEFB", "#796B4D", "#F1EEE3" },
-                new[] { "#25241F", "#F0EDE5", "#B1AC9D", "#413D32", "#2F2C24", "#D4C8AA", "#39352B" }),
-            new ThemePalette("mint", "薄荷", "#4E6A63",
-                new[] { "#F6FAF8", "#28312E", "#63746C", "#DFE8E3", "#FCFEFD", "#4E6A63", "#E8F1ED" },
-                new[] { "#1F2523", "#E9F0EC", "#9FADA6", "#343F39", "#26302B", "#B3CAC2", "#2F3A33" }),
-            new ThemePalette("sky", "霁蓝", "#55677D",
-                new[] { "#F7F8FB", "#2B2E35", "#646E80", "#E1E4EB", "#FDFEFF", "#55677D", "#EBEEF4" },
-                new[] { "#212329", "#ECEEF4", "#A3ABBA", "#393E4A", "#282D36", "#BEC8D9", "#323948" })
+            new ThemePalette("graphite", "柔白", "#E4E5E8", "#EBEDF1", "#242528",
+                new[] { "#F8F8FA", "#282A2E", "#5E626A", "#E1E3E7", "#FFFFFF", "#535963", "#EEEFF2" },
+                new[] { "#2B2C2E", "#F3F1EE", "#B8B6B2", "#49494A", "#353638", "#DED7CC", "#424244" }),
+            new ThemePalette("forest", "灰绿", "#77948A", "#E1EEE6", "#232A26",
+                new[] { "#F0F6F2", "#27362F", "#52675D", "#D8E6DE", "#FAFDFB", "#456B5B", "#E3EFE8" },
+                new[] { "#2A302D", "#EEF4EF", "#B3C3B9", "#435149", "#343D38", "#AAC9B8", "#3D4B43" }),
+            new ThemePalette("ocean", "浅蓝", "#85ACC3", "#DEEBF4", "#232A30",
+                new[] { "#EDF5FA", "#293744", "#4D6576", "#D5E5EE", "#FAFCFE", "#3C6780", "#DEEAF2" },
+                new[] { "#2B3136", "#EEF4F9", "#B7C5D0", "#45535D", "#353E45", "#AACBDD", "#3E4C56" }),
+            new ThemePalette("coral", "浅粉", "#C68F9E", "#F1E2E7", "#2A2429",
+                new[] { "#FAF1F3", "#3A2C31", "#6F535E", "#EFDCE2", "#FFFBFC", "#8D5266", "#F4E4E9" },
+                new[] { "#332D31", "#F6EFF2", "#C9B9C1", "#534650", "#40363C", "#DFB7C5", "#4D3E46" }),
+            new ThemePalette("sun", "浅棕", "#BC9977", "#F0E3D4", "#292521",
+                new[] { "#F8F1E8", "#383028", "#6C5D4D", "#EADCCC", "#FFFCF7", "#795B40", "#F1E5D8" },
+                new[] { "#322E2A", "#F4EEE6", "#C3B7A9", "#524A40", "#3E3832", "#DCC5AB", "#4B4238" }),
+            new ThemePalette("mint", "青绿", "#69A99C", "#DDEEE9", "#222B28",
+                new[] { "#EDF6F4", "#253934", "#4B6A62", "#D5E8E3", "#F9FDFC", "#386D62", "#DEEEE9" },
+                new[] { "#293230", "#EDF5F2", "#AFC4BE", "#41554F", "#343F3B", "#A3CFC2", "#3C4D47" }),
+            new ThemePalette("sky", "淡紫", "#A39BC8", "#EBE5F5", "#27242F",
+                new[] { "#F4F2FA", "#352F46", "#615875", "#E4DDEF", "#FCFAFF", "#66548B", "#EDE6F6" },
+                new[] { "#302D36", "#F2EFF8", "#C1B9D0", "#4B4657", "#3B3743", "#CDBFE5", "#464050" })
         };
         private static readonly Dictionary<string, ThemePalette> byId = Build();
         private static Dictionary<string, ThemePalette> Build()
@@ -45,7 +46,7 @@ namespace DesktopTodo
             foreach (ThemePalette palette in All) result[palette.Id] = palette;
             return result;
         }
-        internal static string Normalize(string id) { return id != null && byId.ContainsKey(id) ? id.ToLowerInvariant() : "forest"; }
+        internal static string Normalize(string id) { return id != null && byId.ContainsKey(id) ? id.ToLowerInvariant() : DefaultId; }
         internal static ThemePalette Get(string id) { return byId[Normalize(id)]; }
         private static double Channel(byte value)
         {
@@ -80,6 +81,28 @@ namespace DesktopTodo
 
     internal static class ReminderScheduler
     {
+        // Scan only for due candidates; sorting the entire display list is not
+        // necessary on an idle maintenance tick. Strict comparison preserves the
+        // existing stable display order for simultaneous reminders.
+        internal static TodoItem FirstDue(AppState state, DateTime local, DateTime utc, out ReminderDue selectedDue)
+        {
+            TodoItem selected = null; selectedDue = new ReminderDue();
+            foreach (TodoItem item in state.Items)
+            {
+                if (item.Deleted || item.IsCompleted ||
+                    (item.ReminderSnoozeUntil == 0 && item.ReminderIntervalMinutes == 0 && item.DailyReminderMinutesPlusOne == 0)) continue;
+                ReminderDue due = Due(item, local, utc);
+                if (!due.Any || (selected != null && Compare(state, item, selected) >= 0)) continue;
+                selected = item; selectedDue = due;
+            }
+            return selected;
+        }
+        private static int Compare(AppState state, TodoItem a, TodoItem b)
+        {
+            int pinned = b.Pinned.CompareTo(a.Pinned); if (pinned != 0) return pinned;
+            if (state.PendingSort == "Manual") { int order = a.SortOrder.CompareTo(b.SortOrder); if (order != 0) return order; }
+            return state.PendingSort == "Descending" ? b.CreatedAt.CompareTo(a.CreatedAt) : a.CreatedAt.CompareTo(b.CreatedAt);
+        }
         internal static ReminderDue Due(TodoItem item, DateTime localNow, DateTime utcNow)
         {
             ReminderDue due = new ReminderDue();

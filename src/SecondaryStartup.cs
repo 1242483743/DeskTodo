@@ -36,13 +36,13 @@ namespace DesktopTodo
         internal static void Capture(AppState state, Native.MonitorArea monitor, Native.Rect rect, bool userMoved = false)
         {
             if (monitor == null || monitor.IsPrimary) return;
+            double scale = Native.MonitorScale(monitor.Handle);
             if (userMoved) state.SecondaryDeviceName = monitor.DeviceName;
             if (!String.IsNullOrEmpty(state.SecondaryDeviceName) &&
                 !String.Equals(state.SecondaryDeviceName, monitor.DeviceName, StringComparison.OrdinalIgnoreCase)) return;
             state.SecondaryDeviceName = monitor.DeviceName;
             state.SecondaryOffsetX = rect.Left - monitor.Work.Left;
             state.SecondaryOffsetY = rect.Top - monitor.Work.Top;
-            double scale = Native.MonitorScale(monitor.Handle);
             state.SecondaryWidth = Math.Max(320, Math.Min(900, (rect.Right - rect.Left) / scale));
             state.SecondaryHeight = Math.Max(360, Math.Min(1300, (rect.Bottom - rect.Top) / scale));
             state.SecondaryPositionSet = true;
@@ -51,21 +51,16 @@ namespace DesktopTodo
         internal static void Restore(AppState state, Native.MonitorArea monitor)
         {
             if (monitor == null || monitor.IsPrimary) return;
-            // Keep the saved size in WPF units, while offsets and monitor work areas
-            // are physical pixels. Clamp after a resolution or DPI change.
-            double widthDip = state.SecondaryPositionSet ? state.SecondaryWidth : state.Width;
-            double heightDip = state.SecondaryPositionSet ? state.SecondaryHeight : state.Height;
             double scale = Native.MonitorScale(monitor.Handle);
-            double fit = Math.Min(1, Math.Min(monitor.Work.Width / (widthDip * scale), monitor.Work.Height / (heightDip * scale)));
-            int width = Math.Max(1, (int)Math.Round(widthDip * scale * fit));
-            int height = Math.Max(1, (int)Math.Round(heightDip * scale * fit));
-            int x = state.SecondaryPositionSet ? monitor.Work.Left + state.SecondaryOffsetX : monitor.Work.Right - width - 32;
-            int y = state.SecondaryPositionSet ? monitor.Work.Top + state.SecondaryOffsetY : monitor.Work.Top + 52;
-            state.X = Math.Max(monitor.Work.Left, Math.Min(monitor.Work.Right - width, x));
-            state.Y = Math.Max(monitor.Work.Top, Math.Min(monitor.Work.Bottom - height, y));
-            state.Width = widthDip;
-            state.Height = heightDip;
-            state.PositionSet = true;
+            DisplayLayout.MigrateSecondary(state, monitor, scale);
+            DisplayPlacement saved;
+            bool hasLayout = DisplayLayout.TryGet(state, monitor.LayoutKey, out saved);
+            if (!hasLayout)
+                saved = DisplayLayout.Default(state, monitor.Work, scale);
+            Native.Rect rect = DisplayLayout.Fit(saved, monitor.Work, scale);
+            if (!hasLayout)
+                DisplayLayout.Store(state, monitor.LayoutKey, monitor.Work, scale, rect.Left, rect.Top, saved.Width, saved.Height);
+            DisplayLayout.Activate(state, monitor.LayoutKey, saved, rect);
             state.SecondaryDeviceName = monitor.DeviceName;
         }
 

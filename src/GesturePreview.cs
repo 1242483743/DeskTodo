@@ -15,7 +15,7 @@ namespace DesktopTodo
         private const string ClassName = "DesktopTodo.PhysicalGesturePreview";
         private static readonly WindowProc procedure = PreviewProcedure;
         private static bool registered;
-        private readonly BitmapSource source;
+        private BitmapSource source;
         private IntPtr dc, surface, oldSurface;
         private int surfaceWidth, surfaceHeight;
         internal IntPtr Handle { get; private set; }
@@ -54,15 +54,16 @@ namespace DesktopTodo
                     throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
-        internal void Update(Native.Rect rect)
+        internal void Update(Native.Rect rect, BitmapSource newLayout = null)
         {
             int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
             if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException("rect");
-            if (surface != IntPtr.Zero && rect.Left == LastRect.Left && rect.Top == LastRect.Top &&
+            if (newLayout == null && surface != IntPtr.Zero && rect.Left == LastRect.Left && rect.Top == LastRect.Top &&
                 rect.Right == LastRect.Right && rect.Bottom == LastRect.Bottom) return;
+            if (newLayout != null) source = newLayout;
             using (new Native.PhysicalDpiScope())
             {
-                if (width == surfaceWidth && height == surfaceHeight)
+                if (newLayout == null && width == surfaceWidth && height == surfaceHeight)
                 {
                     if (!Native.SetWindowPos(Handle, IntPtr.Zero, rect.Left, rect.Top, 0, 0, 1 | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE))
                         throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -100,7 +101,11 @@ namespace DesktopTodo
                                 graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
                                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                                 graphics.Clear(Color.Transparent);
-                                graphics.DrawImage(original, new Rectangle(0, 0, width, height), 0, 0, original.Width, original.Height, GraphicsUnit.Pixel);
+                                float scale = Math.Min(width / (float)original.Width, height / (float)original.Height);
+                                int fittedWidth = Math.Max(1, (int)Math.Round(original.Width * scale));
+                                int fittedHeight = Math.Max(1, (int)Math.Round(original.Height * scale));
+                                graphics.DrawImage(original, new Rectangle((width - fittedWidth) / 2, (height - fittedHeight) / 2,
+                                    fittedWidth, fittedHeight), 0, 0, original.Width, original.Height, GraphicsUnit.Pixel);
                             }
                         }
                     }

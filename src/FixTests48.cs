@@ -36,7 +36,11 @@ namespace DesktopTodo
                         Rect after = rows[i].TransformToAncestor(panel).TransformBounds(new Rect(rows[i].RenderSize));
                         Check(after.Top - before.Bottom >= 7.9, "管理按钮实际布局保留间距，" + size[0] + "/" + dark + "/" + i);
                     }
-                    Check(rows.Last() == exit && panel.Children.IndexOf(update) < panel.Children.IndexOf(exit), "退出软件放在管理区最后，检查更新位于其上方");
+                    Rect updateBounds = update.TransformToAncestor(panel).TransformBounds(new Rect(update.RenderSize));
+                    Rect exitBounds = exit.TransformToAncestor(panel).TransformBounds(new Rect(exit.RenderSize));
+                    double updateExitGap = exitBounds.Top - updateBounds.Bottom;
+                    Check(rows.Last() == exit && rows[rows.Length - 2] == update && Math.Abs(updateExitGap - 8) < .6,
+                        "检查更新和退出软件相邻，间距与其它管理按钮一致：" + updateExitGap);
                     ScrollViewer scroll = VisualDescendants<ScrollViewer>(view.Window).First(s => s.IsVisible && IsVisualChild(exit, s));
                     scroll.ScrollToEnd(); Pump();
                     Rect bounds = exit.TransformToAncestor(scroll).TransformBounds(new Rect(exit.RenderSize));
@@ -66,6 +70,7 @@ namespace DesktopTodo
                     ReleaseInfo.FailureMessage(new InvalidDataException(), true).Contains("invalid"), "证书、DNS 和无效版本分别显示原因，不绕过证书验证");
                 view.SettingsOpen = false; AdvanceFrames(240);
                 Native.Rect origin; Native.PhysicalWindowRect(view.Desktop.Handle, out origin);
+                AppState saved = view.State.CopyForSave(view.State.LastSavedAt);
                 Native.Point start = new Native.Point { X = origin.Left + 60, Y = origin.Top + 40 };
                 System.Diagnostics.Stopwatch capture = System.Diagnostics.Stopwatch.StartNew();
                 view.BeginWindowMove(start); view.ContinueWindowMove(new Native.Point { X = start.X + 9, Y = start.Y + 9 });
@@ -92,7 +97,7 @@ namespace DesktopTodo
                 view.QueueWindowMove(new Native.Point { X = start.X + 180, Y = start.Y + 180 });
                 view.FinishWindowMoveForTest(false); AdvanceFrames(120);
                 Native.Rect restored; Native.PhysicalWindowRect(view.Desktop.Handle, out restored);
-                Check(!Native.IsWindow(preview) && SameRect(origin, restored) && !view.GeometryGestureActive && !view.State.PositionSet &&
+                Check(!Native.IsWindow(preview) && SameRect(origin, restored) && !view.GeometryGestureActive && SameSavedLayout(saved, view.State) &&
                     !GestureWindowClip.PixelsSuppressed(view.Desktop.Handle), "取消时丢弃待处理帧，恢复完整实时窗口，不保存草稿");
                 System.Drawing.Rectangle work = Native.MonitorFor(origin).Work;
                 int dx = origin.Left > work.Left + 40 ? -30 : 30, dy = origin.Top > work.Top + 40 ? -30 : 30;
@@ -164,7 +169,7 @@ namespace DesktopTodo
                 button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 bool ended = PumpUntil(delegate { return button.IsEnabled; }, 40000);
                 string title = view.Control<TextBlock>("ConfirmTitle").Text;
-                Check(ended && (view.ToastText.Contains("无需更新") || title.StartsWith("发现新版本")), "真实 EXE 内点击检查更新，经 HTTPS 获取 GitHub 正式版本：" + view.ToastText + title);
+                Check(ended && (view.ToastText.Contains("无需更新") || title.StartsWith("发现新版本")), "真实 EXE 内点击检查更新，经 HTTPS 获取 Gitee 正式版本：" + view.ToastText + title);
                 AdvanceFrames(230); Render(view, Path.Combine(directory, "v148-update-live.png"));
                 report.AppendLine("TLS=" + ServicePointManager.SecurityProtocol);
                 File.WriteAllText(Path.Combine(directory, "live-update-report.txt"), report.ToString(), Encoding.UTF8); return 0;

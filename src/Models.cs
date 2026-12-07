@@ -48,6 +48,8 @@ namespace DesktopTodo
         [DataMember] public double Width = 360;
         [DataMember] public double Height = 520;
         [DataMember] public bool PositionSet;
+        [DataMember(EmitDefaultValue = false)] internal string LayoutDisplay;
+        [DataMember(EmitDefaultValue = false)] internal Dictionary<string, DisplayPlacement> DisplayLayouts;
         // This machine's selected display and its last card placement are independent
         // of X/Y, which Windows may move onto the primary display when unplugged.
         [DataMember(EmitDefaultValue = false)] public bool StartOnSecondaryOnly;
@@ -60,8 +62,10 @@ namespace DesktopTodo
         [DataMember] public bool Locked = true;
         [DataMember] public bool DesktopMode = true;
         [DataMember] public bool DarkMode;
+        [DataMember(EmitDefaultValue = false)] public bool ReduceMotion;
         [DataMember] public string Title = "DeskTodo";
-        [DataMember] public string ThemeId = "forest";
+        [DataMember] public string ThemeId = ThemeCatalog.DefaultId;
+        [DataMember(EmitDefaultValue = false)] public bool FrostedGlass;
         [DataMember(EmitDefaultValue = false)] public string Language;
         [DataMember(EmitDefaultValue = false)] public string PendingSort = "Ascending";
         [DataMember(EmitDefaultValue = false)] public int WindowOpacityPercent = 100;
@@ -131,6 +135,7 @@ namespace DesktopTodo
             copy.Items = Items.Select(item => item.CopyForSave()).ToList();
             copy.Groups = Groups.Select(group => group.CopyForSave()).ToList();
             copy.CollapsedGroupIds = new List<string>(CollapsedGroupIds);
+            if (DisplayLayouts != null) copy.DisplayLayouts = new Dictionary<string, DisplayPlacement>(DisplayLayouts);
             copy.LastSavedAt = savedAt;
             return copy;
         }
@@ -187,11 +192,19 @@ namespace DesktopTodo
             Height = Math.Max(360, Math.Min(1300, Height));
             Width = Math.Min(Width, Math.Max(320, Math.Round(Height * 0.8)));
             if (double.IsNaN(X) || double.IsInfinity(X) || double.IsNaN(Y) || double.IsInfinity(Y)) PositionSet = false;
+            DisplayLayout.Validate(this);
             if (String.IsNullOrWhiteSpace(SecondaryDeviceName)) SecondaryDeviceName = null;
             else SecondaryDeviceName = SecondaryDeviceName.Trim();
             if (double.IsNaN(SecondaryWidth) || double.IsInfinity(SecondaryWidth) || SecondaryWidth < 320 || SecondaryWidth > 900 ||
                 double.IsNaN(SecondaryHeight) || double.IsInfinity(SecondaryHeight) || SecondaryHeight < 360 || SecondaryHeight > 1300)
                 SecondaryPositionSet = false;
+            if (String.Equals(ThemeId, "silver", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(ThemeId, "appleglass", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(ThemeId, "frosted", StringComparison.OrdinalIgnoreCase))
+            {
+                ThemeId = ThemeCatalog.DefaultId;
+                FrostedGlass = true;
+            }
             ThemeId = ThemeCatalog.Normalize(ThemeId);
             if (upgradingV1 && String.IsNullOrWhiteSpace(Language)) Language = "zh-CN";
             if (upgradingV1) MiniAlwaysOnTop = true;

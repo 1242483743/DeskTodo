@@ -17,7 +17,11 @@ namespace DesktopTodo
         [STAThread]
         public static int Main(string[] args)
         {
+#if MATERIAL_PREVIEW
+            string dataDirectory = Value(args, "--data-dir") ?? MaterialPreview.DataDirectory;
+#else
             string dataDirectory = Value(args, "--data-dir") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopTodo");
+#endif
             Storage storage = new Storage(dataDirectory);
             try
             {
@@ -27,7 +31,23 @@ namespace DesktopTodo
                     File.WriteAllText(Path.Combine(dataDirectory, "exit.request"), DateTime.UtcNow.ToString("o"));
                     return 0;
                 }
+#if MATERIAL_PREVIEW
+                if (Array.IndexOf(args, "--material-check") >= 0)
+                    return Tests.CheckMaterialPreview(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"));
+#endif
+#if WALLPAPER_PREVIEW
+                if (Array.IndexOf(args, "--wallpaper-check") >= 0)
+                    return Tests.CheckWallpaperPreview(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"));
+#endif
                 if (Array.IndexOf(args, "--self-test") >= 0) return Tests.Run(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"));
+                if (Array.IndexOf(args, "--typography-test") >= 0) return Tests.CheckTypographyLayout(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"));
+                if (Array.IndexOf(args, "--check-animations") >= 0) return TodoWindow.CheckSettingsMorph(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"));
+                if (Array.IndexOf(args, "--check-rendering") >= 0) return TodoWindow.CheckRenderingRegressions(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"));
+                if (Array.IndexOf(args, "--stability-test") >= 0)
+                {
+                    int seconds; if (!Int32.TryParse(Value(args, "--duration-seconds"), out seconds)) seconds = 600;
+                    return Tests.RunStability52(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"), Math.Max(30, Math.Min(3600, seconds)));
+                }
                 if (Array.IndexOf(args, "--update-check-test") >= 0) return Tests.CheckLiveUpdate48(Value(args, "--output-dir") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "qa"));
                 if (Array.IndexOf(args, "--inspect") >= 0)
                 {
@@ -68,6 +88,9 @@ namespace DesktopTodo
                         state = Storage.Read(initialState); storage.Save(state);
                         storage.Log("First-run state imported; existing data is never overwritten.");
                     }
+#if MATERIAL_PREVIEW
+                    else if (!File.Exists(storage.DataPath)) state = MaterialPreview.SampleState();
+#endif
                     else state = storage.Load();
                     bool automaticStart = Array.IndexOf(args, "--startup") >= 0;
                     if (automaticStart) state.Locked = true;
@@ -147,17 +170,26 @@ namespace DesktopTodo
             Native.MonitorArea initialSecondary = SecondaryStartup.Current(state.SecondaryDeviceName);
             secondaryWasAvailable = initialSecondary != null;
             previousSelectedSecondaryName = initialSecondary == null ? null : initialSecondary.DeviceName;
+#if !MATERIAL_PREVIEW
             try { if (Native.TestSurface == IntPtr.Zero && Startup.MigrateLegacyCommand()) storage.Log("Startup command migrated to DeskTodo.exe."); }
             catch (Exception e) { storage.Log("Startup command migration skipped: " + e.Message); }
+#endif
             hidden = state.MiniMode;
             CreateWindow();
+#if !MATERIAL_PREVIEW
             if (Native.TestSurface == IntPtr.Zero)
             {
                 hotkeys = new GlobalHotkeys(delegate { Dispatch(Show); }, delegate { Dispatch(delegate { if (state.MiniMode) Show(); else EnterMini(); }); });
                 string shortcutError = hotkeys.Configure(state.ShowHotkey, state.MiniHotkey);
                 if (shortcutError != null) { storage.Log("Shortcuts: " + shortcutError); ui.Control<System.Windows.Controls.TextBlock>("HotkeyStatus").Text = shortcutError; }
             }
-            tray = new Forms.NotifyIcon { Text = "DeskTodo", Icon = CreateTrayIcon(), Visible = !state.HideTray };
+#endif
+#if MATERIAL_PREVIEW
+            const string trayTitle = "DeskTodo 主题预览";
+#else
+            const string trayTitle = "DeskTodo";
+#endif
+            tray = new Forms.NotifyIcon { Text = trayTitle, Icon = CreateTrayIcon(), Visible = !state.HideTray };
             tray.MouseUp += delegate(object sender, Forms.MouseEventArgs e) { if (e.Button == Forms.MouseButtons.Right) Dispatch(delegate { OpenTrayMenu(); }); };
             tray.DoubleClick += delegate { Dispatch(Show); };
             if (state.MiniMode) ShowMiniBubble();
@@ -185,9 +217,8 @@ namespace DesktopTodo
             TodoWindow created = ui;
             ui.Window.ShowInTaskbar = !state.DesktopMode || forceWindowed || attachmentFallback;
             ui.Desktop.Log = storage.Log;
-            using (System.Drawing.Icon icon = CreateTrayIcon())
-                ui.Window.Icon = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
             ui.Changed = QueueDataSave; ui.SettingsChanged = QueueSettingsSave; ui.ExitRequested = Exit; ui.HideRequested = Hide;
+            ui.InstallUpdate = InstallUpdate;
             ui.SecondaryPreferenceChanged = delegate
             {
                 Native.MonitorArea current = SecondaryStartup.Current(state.SecondaryDeviceName);
@@ -197,7 +228,14 @@ namespace DesktopTodo
             ui.MiniRequested = EnterMini;
             ui.ModeChanged = delegate { Dispatch(SwitchMode); }; ui.GetStartup = delegate { return Startup.IsEnabled; };
             ui.RebuildRequested = delegate { Dispatch(Rebuild); };
+#if MATERIAL_PREVIEW
+            ui.Window.Title = "DeskTodo 主题预览";
+            ui.GetStartup = delegate { return false; };
+            foreach (string name in new[] { "StartupToggle", "SecondaryStartupToggle", "SaveHotkeysButton", "CheckUpdatesButton", "LanSharingToggle", "LanAdminButton" })
+                ui.Control<System.Windows.Controls.Control>(name).IsEnabled = false;
+#else
             ui.SetStartup = delegate(bool enabled) { Startup.SetEnabled(enabled); };
+#endif
             ui.ExportRequested = Export; ui.ImportRequested = Import;
             ui.HistoryRequested = delegate
             {
@@ -210,6 +248,7 @@ namespace DesktopTodo
             ui.Window.SourceInitialized += delegate
             {
                 created.InitializeNative(forceWindowed, attachmentFallback, requestedSurface); lastHost = created.Desktop.Parent;
+                WindowIcon.Attach(created.Window);
                 HwndSource source = HwndSource.FromHwnd(created.Desktop.Handle);
                 if (source != null) source.Disposed += delegate { if (!exiting && !rebuilding && ui == created) Dispatch(Rebuild); };
                 storage.Log(created.Desktop.Describe());
@@ -295,7 +334,7 @@ namespace DesktopTodo
                 // timer into a UI-thread wait on the file gate.
                 if (dirty && !settingsPending && DateTime.UtcNow - lastSaveAttempt > TimeSpan.FromSeconds(10)) QueueSettingsSave();
                 CheckReminder();
-                ui.RefreshStatus();
+                ui.RefreshCalendarIfNeeded();
             }
             catch (Exception e) { storage.Log("Tick: " + e.Message); }
         }
@@ -311,6 +350,7 @@ namespace DesktopTodo
             long previousRevision = state.DataRevision;
             state.LastSavedAt = DateTime.UtcNow.Ticks;
             state.DataRevision++;
+            if (lanService != null) lanService.PublishChange();
             try { lock (saveGate) { storage.Save(state); persistedSaveGeneration = directGeneration; } dirty = false; ui.IsSaved = true; ui.SaveError = null; SyncLanService(); }
             catch (Exception e) { state.LastSavedAt = previousSavedAt; state.DataRevision = previousRevision; ui.IsSaved = false; ui.SaveError = e.Message; storage.Log("Save failed: " + e.Message); }
             ui.RefreshStatus();
@@ -327,6 +367,7 @@ namespace DesktopTodo
             if (exiting || disposed) return;
             Interlocked.Increment(ref settingsSaveGeneration);
             state.DataRevision++; dirty = true; settingsPending = true; lastSaveAttempt = DateTime.UtcNow;
+            if (lanService != null) lanService.PublishChange();
             ApplyTrayVisibility();
             ui.IsSaved = false; ui.IsSavePending = true; ui.SaveError = null; ui.RefreshStatus();
             if (settingsSaveTimer == null)
@@ -401,11 +442,10 @@ namespace DesktopTodo
                 return;
             }
             DateTime localNow = DateTime.Now, utcNow = DateTime.UtcNow;
-            foreach (TodoItem item in state.Pending)
+            ReminderDue due;
+            TodoItem selected = ReminderScheduler.FirstDue(state, localNow, utcNow, out due);
+            if (selected != null)
             {
-                ReminderDue due = ReminderScheduler.Due(item, localNow, utcNow);
-                if (!due.Any) continue;
-                TodoItem selected = item;
                 ReminderScheduler.MarkShown(selected, due, localNow, utcNow); Save();
                 ReminderPopup shown = new ReminderPopup(state, selected); reminder = shown;
                 shown.Snoozed += delegate { selected.ReminderSnoozeUntil = DateTime.UtcNow.AddMinutes(10).Ticks; Save(); };
@@ -495,6 +535,21 @@ namespace DesktopTodo
             opened.Window.Closed += delegate { if (trayMenu == opened) trayMenu = null; };
             opened.ShowAtCursor();
             return opened;
+        }
+        private bool InstallUpdate(string installer)
+        {
+            ui.RememberGeometry(); Save();
+            if (dirty) throw new IOException("待办尚未保存成功，请检查磁盘后重试更新。");
+            string directory = AppDomain.CurrentDomain.BaseDirectory;
+            string arguments = "--auto-update --wait-pid " + System.Diagnostics.Process.GetCurrentProcess().Id +
+                " --install-dir \"" + directory.TrimEnd('\\') + "\" --data-dir \"" + Path.GetDirectoryName(storage.DataPath).TrimEnd('\\') + "\"";
+            if (!File.Exists(Path.Combine(directory, "Uninstall.exe"))) arguments += " --portable-update";
+            if (forceWindowed) arguments += " --windowed";
+            using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(installer, arguments) { UseShellExecute = true }))
+            { if (process == null) throw new IOException("无法启动更新安装器。"); }
+            Exit();
+            return exiting;
         }
         internal void Exit()
         {
@@ -587,6 +642,7 @@ namespace DesktopTodo
             target.Items = imported.Items;
             target.Groups = imported.Groups;
             target.Title = imported.Title; target.ThemeId = imported.ThemeId; target.DarkMode = imported.DarkMode;
+            target.FrostedGlass = imported.FrostedGlass;
             target.Language = imported.Language; target.PendingSort = imported.PendingSort;
             target.WindowOpacityPercent = imported.WindowOpacityPercent; target.MiniAlwaysOnTop = imported.MiniAlwaysOnTop;
             target.MiniIconOpacityPercent = imported.MiniIconOpacityPercent;
@@ -661,6 +717,8 @@ namespace DesktopTodo
                 try
                 {
                     string operation = (request.Operation ?? "").ToLowerInvariant();
+                    if (operation == "watch")
+                    { response = new LanResponse { Success = true, SupportsWatch = true, Revision = state.DataRevision }; return; }
                     if (operation == "snapshot")
                     {
                         // Always authenticate before checking revisions. Unchanged

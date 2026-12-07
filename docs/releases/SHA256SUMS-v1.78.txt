@@ -1,0 +1,2 @@
+7c8f62279983d6f1cf3cf629e735d6651c53d0c5d9ecc7b98df81c911a7895e9  DeskTodo-Setup-v1.78.exe
+97eedebc3f7ed0947c305d946cd8eb4ca15e629474a4a4f81ab89fb4773ebbf9  DeskTodo-v1.78.zip

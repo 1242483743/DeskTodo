@@ -25,7 +25,7 @@ namespace DesktopTodo
                     ? new Version(version.Major, version.Minor, Math.Max(0, version.Build), 0) : null;
             }
         }
-        internal string Page { get { return Version == null ? null : "https://github.com/1242483743/DeskTodo/releases/tag/" + Tag; } }
+        internal string Page { get { return Version == null ? null : "https://gitee.com/mmmmatt/desk-todo/releases/tag/" + Tag; } }
         internal static ReleaseInfo Read(Stream stream)
         {
             ReleaseInfo release = (ReleaseInfo)new DataContractJsonSerializer(typeof(ReleaseInfo)).ReadObject(stream);
@@ -42,9 +42,8 @@ namespace DesktopTodo
                     (response.StatusCode == HttpStatusCode.Forbidden && response.Headers["X-RateLimit-Remaining"] == "0"));
                 if (response != null) response.Close();
                 if (!limited) throw;
-                // GitHub's anonymous API quota is shared by all users behind a
-                // public IP. Its public latest-release redirect needs no token.
-                HttpWebRequest latest = (HttpWebRequest)WebRequest.Create("https://github.com/1242483743/DeskTodo/releases/latest");
+                // Fall back only to the same official repository's latest page.
+                HttpWebRequest latest = (HttpWebRequest)WebRequest.Create("https://gitee.com/mmmmatt/desk-todo/releases/latest");
                 latest.Method = "HEAD"; latest.UserAgent = "DeskTodo-UpdateCheck";
                 latest.Timeout = 12000; latest.ReadWriteTimeout = 12000;
                 using (WebResponse page = latest.GetResponse()) return FromLatestUri(page.ResponseUri);
@@ -52,8 +51,8 @@ namespace DesktopTodo
         }
         internal static ReleaseInfo FromLatestUri(Uri uri)
         {
-            const string prefix = "/1242483743/DeskTodo/releases/tag/";
-            if (uri == null || !uri.IsAbsoluteUri || uri.Scheme != "https" || uri.Host != "github.com" || uri.Port != 443 ||
+            const string prefix = "/mmmmatt/desk-todo/releases/tag/";
+            if (uri == null || !uri.IsAbsoluteUri || uri.Scheme != "https" || uri.Host != "gitee.com" || uri.Port != 443 ||
                 uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
                 !uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidDataException("发布页地址无效。");
             ReleaseInfo release = new ReleaseInfo { Tag = uri.AbsolutePath.Substring(prefix.Length) };
@@ -62,9 +61,8 @@ namespace DesktopTodo
         }
         private static ReleaseInfo FetchApi()
         {
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/1242483743/DeskTodo/releases/latest");
-            request.UserAgent = "DeskTodo-UpdateCheck"; request.Accept = "application/vnd.github+json";
-            request.Headers["X-GitHub-Api-Version"] = "2022-11-28";
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("https://gitee.com/api/v5/repos/mmmmatt/desk-todo/releases/latest");
+            request.UserAgent = "DeskTodo-UpdateCheck"; request.Accept = "application/json";
             request.Timeout = 12000; request.ReadWriteTimeout = 12000;
             using (WebResponse response = request.GetResponse())
             using (Stream stream = response.GetResponseStream())
@@ -90,20 +88,20 @@ namespace DesktopTodo
         {
             WebException web = error as WebException;
             string detail;
-            if (web == null) detail = english ? "GitHub returned invalid release information." : "GitHub 返回的版本信息无效。";
+            if (web == null) detail = english ? "Gitee returned invalid release information." : "Gitee 返回的版本信息无效。";
             else if (web.Status == WebExceptionStatus.TrustFailure)
                 detail = english ? "The HTTPS certificate could not be verified. Check the system clock and proxy certificate." : "HTTPS 证书验证失败，请检查系统时间和代理证书。";
             else if (web.Status == WebExceptionStatus.SecureChannelFailure)
                 detail = english ? "A secure HTTPS connection could not be established. Check system updates and proxy settings." : "无法建立安全的 HTTPS 连接，请检查系统更新和代理设置。";
             else if (web.Status == WebExceptionStatus.Timeout)
-                detail = english ? "The connection to GitHub timed out." : "连接 GitHub 超时。";
+                detail = english ? "The connection to Gitee timed out." : "连接 Gitee 超时。";
             else if (web.Status == WebExceptionStatus.NameResolutionFailure || web.Status == WebExceptionStatus.ProxyNameResolutionFailure)
-                detail = english ? "The GitHub or proxy address could not be resolved. Check DNS and proxy settings." : "无法解析 GitHub 或代理地址，请检查 DNS 和代理设置。";
+                detail = english ? "The Gitee or proxy address could not be resolved. Check DNS and proxy settings." : "无法解析 Gitee 或代理地址，请检查 DNS 和代理设置。";
             else if (web.Status == WebExceptionStatus.ProtocolError)
-                detail = english ? "GitHub could not provide the release (" + FailureCode(error) + ")." : "GitHub 暂时无法提供版本信息（" + FailureCode(error) + "）。";
-            else detail = english ? "Cannot connect to GitHub. Check network and proxy settings." : "无法连接 GitHub，请检查网络和代理设置。";
-            return detail + (english ? "\nYour local tasks are unaffected. Retry, or visit github.com/1242483743/DeskTodo/releases." :
-                "\n本地待办不受影响。可重试，或手动访问 github.com/1242483743/DeskTodo/releases。");
+                detail = english ? "Gitee could not provide the release (" + FailureCode(error) + ")." : "Gitee 暂时无法提供版本信息（" + FailureCode(error) + "）。";
+            else detail = english ? "Cannot connect to Gitee. Check network and proxy settings." : "无法连接 Gitee，请检查网络和代理设置。";
+            return detail + (english ? "\nYour local tasks are unaffected. Retry, or visit gitee.com/mmmmatt/desk-todo/releases." :
+                "\n本地待办不受影响。可重试，或手动访问 gitee.com/mmmmatt/desk-todo/releases。");
         }
     }
     public sealed partial class TodoWindow
@@ -141,12 +139,8 @@ namespace DesktopTodo
                     if (release.Version <= current)
                     { ShowToast(L("当前版本 v" + current.Major + "." + current.Minor + " 无需更新。", "No newer stable version is available.")); return; }
                     ShowConfirmation(L("发现新版本 ", "Update available: ") + release.Tag,
-                        L("打开官方 GitHub 发布页查看更新内容和安装包。不会自动下载、执行程序或关闭软件。", "Open the official GitHub release to review changes and downloads. Nothing is downloaded or installed automatically."),
-                        L("前往发布页", "Open release"), delegate
-                        {
-                            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(release.Page) { UseShellExecute = true }); }
-                            catch (Exception) { ShowNotice("无法打开浏览器", "请访问 github.com/1242483743/DeskTodo/releases 查看更新。"); }
-                        });
+                        L("将在软件内下载新版，校验完成后保存待办并自动安装，完成后重新打开。", "Download here, verify the installer, save tasks and install the update, then reopen DeskTodo."),
+                        L("下载并更新", "Download and update"), delegate { DownloadUpdate(release); });
                 }));
             });
         }

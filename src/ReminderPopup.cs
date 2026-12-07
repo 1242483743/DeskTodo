@@ -20,6 +20,7 @@ namespace DesktopTodo
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("DesktopTodo.ReminderWindow.xaml"))
             using (StreamReader reader = new StreamReader(stream))
                 Window = (Window)XamlReader.Parse(reader.ReadToEnd().Replace("assembly=DeskTodo", "assembly=" + Assembly.GetExecutingAssembly().GetName().Name));
+            Window.FontFamily = UiTypography.InterfaceFamily;
             Window.FindName("ReminderIcon").As<Image>().Source = UiAssets.InternalIcon;
             ApplyTheme(state);
             Window.FindName("ReminderTime").As<TextBlock>().Text = DateTime.Now.ToString("M月d日 HH:mm");

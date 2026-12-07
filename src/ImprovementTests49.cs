@@ -138,16 +138,20 @@ namespace DesktopTodo
             TodoWindow view = new TodoWindow(state);
             try
             {
-                view.Window.Show(); view.Control<Expander>("CompletedSection").IsExpanded = true; AdvanceFrames(230);
+                view.Window.Show(); view.Control<Expander>("CompletedSection").IsExpanded = true;
                 StackPanel rows = view.Control<StackPanel>("CompletedList");
-                Check(rows.Children.OfType<Grid>().Count() == 50 && state.Completed.Count() == 125, "已完成首批仅创建五十条控件，全部历史数据完整保留");
+                Check(PumpUntil(delegate { return rows.Children.OfType<Grid>().Count() == 50; }, 1000) && state.Completed.Count() == 125,
+                    "已完成先显示首屏再补齐五十条控件，全部历史数据完整保留");
                 Click49(view, "CompletedLoadMore"); Check(rows.Children.OfType<Grid>().Count() == 100, "已完成第二批按需加载到一百条");
                 Click49(view, "CompletedLoadMore");
                 Check(rows.Children.OfType<Grid>().Count() == 125 && view.Control<Button>("CompletedLoadMore").Parent == null &&
                     rows.Children.OfType<Grid>().Select(row => ((TodoItem)row.Tag).Id).Distinct().Count() == 125,
                     "历史尾页完整可达、没有重复或遗漏，加载完后移除加载按钮");
-                view.Control<Expander>("CompletedSection").IsExpanded = false; view.Control<Expander>("CompletedSection").IsExpanded = true;
-                Check(rows.Children.OfType<Grid>().Count() == 50, "折叠释放历史行，重新展开从首批开始");
+                view.Control<Expander>("CompletedSection").IsExpanded = false;
+                Check(PumpUntil(delegate { return rows.Children.Count == 0; }, 800), "已完成收起后释放历史行");
+                view.Control<Expander>("CompletedSection").IsExpanded = true;
+                Check(PumpUntil(delegate { return rows.Children.OfType<Grid>().Count() == 50; }, 1000),
+                    "折叠释放历史行，重新展开从首批开始");
                 view.SetSearchOpen(true); view.Control<TextBox>("SearchInput").Text = "历史分页 0"; view.ApplySearch();
                 Check(rows.Children.OfType<Grid>().Count() == 1 && ((TodoItem)rows.Children.OfType<Grid>().Single().Tag).Text == "历史分页 0",
                     "搜索覆盖尚未加载的历史记录，不局限于已显示的首批");

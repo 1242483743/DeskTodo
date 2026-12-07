@@ -58,9 +58,13 @@ namespace DesktopTodo
         private readonly Dictionary<IntPtr, double> dragDisplayScales = new Dictionary<IntPtr, double>();
         private bool dragMoved, resizeMoved, previewAttempted;
         private GesturePreview movePreview;
+        private double movePreviewScale;
+        // Desktop reattachment replaces TodoWindow on the same UI dispatcher.
+        // A settling gesture belongs to that handoff as well as the old window.
+        private static GesturePreview settlingMovePreview;
+        private static DispatcherOperation settlingMoveCleanup;
         private GestureWindowClip moveSourceClip;
-        private double dragCardOpacity, dragThumbOpacity;
-        private bool movePreviewHidCard;
+        private Native.Rect movePreviewOrigin;
         private bool resizing;
         private Native.Point resizeStart;
         private Native.Rect resizeRect, resizeTarget;
@@ -75,11 +79,17 @@ namespace DesktopTodo
         private Grid settingsCategoryLayer;
         private Border settingsCategorySurface;
         private ScrollViewer settingsCategoryScroll;
+        private Grid settingsCategoryPages;
+        private ScrollViewer settingsFeatureScroll;
+        private readonly Dictionary<string, ScrollViewer> settingsPageScrolls = new Dictionary<string, ScrollViewer>();
+        internal bool MotionEnabled { get { return MotionPreference.GetEnabled(Window); } }
         private TextBlock settingsCategoryTitle;
         private readonly Dictionary<string, StackPanel> settingsCategoryContents = new Dictionary<string, StackPanel>();
         private readonly Dictionary<string, Button> settingsCategoryButtons = new Dictionary<string, Button>();
         private string currentSettingsCategory;
+        private string settingsCategoryAnchor;
         private int settingsCategoryAnimationVersion;
+        private bool settingsCategoryClosing;
         private const double TaskDragStartDistance = 5;
         internal static bool PastTaskDragStart(Point start, Point current)
         { return Math.Abs(current.X - start.X) >= TaskDragStartDistance || Math.Abs(current.Y - start.Y) >= TaskDragStartDistance; }
@@ -88,6 +98,12 @@ namespace DesktopTodo
         private sealed class CachedHeading { internal string Signature; internal Grid Heading; }
         private readonly Dictionary<string, CachedHeading> headingCache = new Dictionary<string, CachedHeading>();
         private string rowAppearance = "";
+        private ViewportRows pendingViewport;
+        private bool virtualizeTasks;
+        internal int RealizedPendingRows { get { return pendingViewport == null ? 0 : pendingViewport.RealizedCount; } }
+        private DateTime renderedCalendarDate = DateTime.MinValue;
+        private bool statusDeferred;
+        internal int StatusRefreshes;
         private TodoGroup editingGroup;
         private DispatcherTimer groupNameTimer;
         public bool IsReady;
@@ -101,8 +117,8 @@ namespace DesktopTodo
         { SolidColorBrush brush = new SolidColorBrush(Color.FromRgb(121, 168, 137)); brush.Freeze(); return brush; }
         internal double ContentScale { get { return contentScale; } }
         internal bool IsAttachmentFallback { get { return attachmentFallback; } }
+        internal WallpaperBackdrop Wallpaper { get; private set; }
         public T Control<T>(string name) where T : class { return Window.FindName(name) as T; }
-
         public TodoWindow(AppState state)
         {
             State = state;
@@ -110,14 +126,23 @@ namespace DesktopTodo
             { ContinueWindowMove(new Native.Point { X = (int)point.X, Y = (int)point.Y }, true); });
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("DesktopTodo.MainWindow.xaml"))
             using (StreamReader reader = new StreamReader(stream))
-                Window = (Window)XamlReader.Parse(reader.ReadToEnd().Replace("assembly=DeskTodo", "assembly=" + Assembly.GetExecutingAssembly().GetName().Name));
+            {
+                string markup = reader.ReadToEnd();
+                Window = (Window)XamlReader.Parse(markup.Replace("assembly=DeskTodo", "assembly=" + Assembly.GetExecutingAssembly().GetName().Name));
+            }
+            Window.FontFamily = UiTypography.InterfaceFamily;
+            ButtonPressFeedback.Install();
+            Wallpaper = new WallpaperBackdrop(this);
             UiInteraction.DisableHoverHints(Window);
+            DeskTools.CrossAppCards.Attach(Window, Control<Border>("Card"), 1);
+            ApplyMotionPreference();
             UiDrag.ReorderZone(Control<ScrollViewer>("PendingScroll"), "DeskTodo.Group");
             UiDrag.ReorderZone(Control<ScrollViewer>("PendingScroll"), "DeskTodo.Task");
+            pendingViewport = new ViewportRows(Control<ScrollViewer>("PendingScroll"));
+            Window.Closed += delegate { pendingViewport.Dispose(); };
             UiDrag.ReorderZone(Control<ScrollViewer>("GroupScroll"), "DeskTodo.Group");
             UiDrag.ReorderZone(Control<ScrollViewer>("GroupScroll"), "DeskTodo.ManagedTask");
             UiGlyphs.CenterLabelInk(Control<TextBlock>("CompletedHeader"));
-            Control<Image>("HeaderIcon").Source = UiAssets.InternalIcon;
             Control<Image>("LanguageWelcomeIcon").Source = UiAssets.InternalIcon;
             Control<Button>("ConfirmCloseButton").Content = UiGlyphs.Close();
             Control<Button>("GroupNameClose").Content = UiGlyphs.Close();
@@ -209,11 +234,19 @@ namespace DesktopTodo
             titleSettingInput.TextChanged += delegate { Control<Button>("TitleSaveButton").IsEnabled = !String.IsNullOrWhiteSpace(titleSettingInput.Text); };
             titleSettingInput.KeyDown += delegate(object sender, KeyEventArgs e)
             { if (e.Key == Key.Enter) { SaveTitleFromSettings(); e.Handled = true; } };
+            Control<CheckBox>("FrostedGlassToggle").Click += delegate
+            {
+                State.FrostedGlass = Control<CheckBox>("FrostedGlassToggle").IsChecked == true;
+                ApplyTheme();
+                NotifySettingsChanged();
+            };
             Control<CheckBox>("DarkToggle").Click += delegate { State.DarkMode = Control<CheckBox>("DarkToggle").IsChecked == true; ApplyTheme(); NotifySettingsChanged(); RefreshSettings(); };
             foreach (ThemePalette palette in ThemeCatalog.All)
             {
                 ThemePalette selected = palette;
                 RadioButton themeButton = Control<RadioButton>("Theme" + Char.ToUpperInvariant(palette.Id[0]) + palette.Id.Substring(1));
+                themeButton.Content = selected.Name;
+                System.Windows.Automation.AutomationProperties.SetName(themeButton, selected.Name);
                 themeButton.Tag = new SolidColorBrush((Color)ColorConverter.ConvertFromString(palette.Swatch));
                 themeButton.Click += delegate
                 { State.ThemeId = selected.Id; ApplyTheme(); NotifySettingsChanged(); RefreshSettings(); };
@@ -398,10 +431,10 @@ namespace DesktopTodo
             Control<Border>("ProgressTrack").SizeChanged += delegate { UpdateProgress(); };
             Control<Grid>("TaskArea").SizeChanged += delegate { SizeCompletedArea(); };
             Control<ScrollViewer>("PendingScroll").SizeChanged += delegate { UpdateEmptyPlaceholder(); };
-            Control<Expander>("CompletedSection").Expanded += delegate { SizeCompletedArea(); RefreshCompletedRows(); };
-            Control<Expander>("CompletedSection").Collapsed += delegate { completedVisibleLimit = CompletedPageSize; Control<StackPanel>("CompletedList").Children.Clear(); PruneRowCache(); };
-            Window.Closed += delegate { if (editingGroup != null) SaveGroupNameDraft(false); if (groupNameTimer != null) groupNameTimer.Stop(); IsReady = false; dragging = false; windowMoveFrames.Cancel(); undoTimer.Stop(); noticeTimer.Stop(); statusTimer.Stop(); UiDrag.Cancel(Window); DisposeMovePreview(); };
+            InitializeCompletedReveal();
+            Window.Closed += delegate { if (editingGroup != null) SaveGroupNameDraft(false); if (groupNameTimer != null) groupNameTimer.Stop(); IsReady = false; dragging = false; windowMoveFrames.Cancel(); EndCompanionSnap(); EndCompanionResize(); undoTimer.Stop(); noticeTimer.Stop(); statusTimer.Stop(); UiDrag.Cancel(Window); DisposeMovePreview(); };
             Window.Deactivated += delegate { UiDrag.Cancel(Window); };
+            Window.IsVisibleChanged += delegate { if (Window.IsVisible) { if (statusDeferred) RefreshStatus(); else RefreshCalendarIfNeeded(); } };
             Window.PreviewMouseDown += delegate(object sender, MouseButtonEventArgs e)
             {
                 if (Desktop.IsAttached) Native.SetFocus(Desktop.Handle);
@@ -445,6 +478,7 @@ namespace DesktopTodo
 
         private void ApplyLanguage()
         {
+            Window.Language = XmlLanguage.GetLanguage(IsEnglish ? "en-US" : "zh-CN");
             Control<TextBlock>("InputHint").Text = L("添加一件要做的事…", "Add a task…");
             Control<TextBlock>("PendingSectionLabel").Text = L("未完成", "Pending");
             Control<Button>("SortButton").Content = L("排序", "Sort");
@@ -457,7 +491,7 @@ namespace DesktopTodo
             Control<TextBlock>("HotkeyStatus").Text = L("默认 Ctrl+Alt+D 显示，Ctrl+Alt+M 悬浮/恢复", "Defaults: Ctrl+Alt+D shows; Ctrl+Alt+M floats/restores");
             Control<Button>("SettingsBack").Content = L("返回", "Back");
             Control<TextBlock>("BasicSectionLabel").Text = L("基础功能", "Basics");
-            Control<TextBlock>("CustomSectionLabel").Text = L("自定义界面", "Appearance");
+            Control<TextBlock>("CustomSectionLabel").Text = L("外观", "Appearance");
             SetToggleText("DesktopToggle", "嵌入桌面", "Pin to desktop", "随桌面显示，不挡住其他软件", "Stay on the desktop behind other apps");
             Control<CheckBox>("LockToggle").Content = L("锁定位置和大小", "Lock position and size");
             Control<CheckBox>("StartupToggle").Content = L("开机自启", "Start with Windows");
@@ -476,22 +510,25 @@ namespace DesktopTodo
             Control<TextBlock>("LanguageLabel").Text = L("界面语言", "Language");
             Control<TextBlock>("SoftwareNameLabel").Text = L("软件名称", "App name");
             Control<TextBlock>("ThemeLabel").Text = L("主题颜色", "Theme color");
+            var frostedGlass = Control<CheckBox>("FrostedGlassToggle");
+            frostedGlass.Content = L("毛玻璃", "Frosted glass");
+            System.Windows.Automation.AutomationProperties.SetName(frostedGlass, (string)frostedGlass.Content);
             Control<CheckBox>("DarkToggle").Content = L("深色外观", "Dark appearance");
-            Control<TextBlock>("WindowOpacityLabel").Text = L("界面透明度", "Interface opacity");
+            RefreshOpacityLabel();
             Control<TextBlock>("LanSectionLabel").Text = L("局域网管理", "LAN management");
             SetToggleText("LanSharingToggle", "允许局域网管理", "Allow LAN management", "仅同一局域网、持有管理口令的管理员可访问", "Only administrators on this LAN with the access code can connect");
             Control<TextBlock>("LanNameLabel").Text = L("局域网显示名称", "LAN display name");
             Control<TextBlock>("LanCodeLabel").Text = L("管理口令（只发给可信任的管理员）", "Access code (share only with trusted administrators)");
             Control<Button>("LanRegenerateButton").Content = L("更换口令", "New code");
             Control<Button>("LanAdminButton").Content = L("打开局域网管理员面板", "Open LAN administrator panel");
-            Control<TextBlock>("ManagementLabel").Text = L("管理", "Manage");
+            Control<TextBlock>("ManagementLabel").Text = L("数据与管理", "Data and maintenance");
             Control<Button>("TitleSaveButton").Content = L("保存名称", "Save name");
             Control<Button>("ResetButton").Content = L("默认位置大小", "Default position and size");
             Control<Button>("HideButton").Content = L("隐藏到托盘", "Hide to tray");
             Control<Button>("ExportButton").Content = L("导出备份", "Export backup");
             Control<Button>("ImportButton").Content = L("导入备份", "Import backup");
             Control<Button>("ExitButton").Content = L("退出软件", "Exit DeskTodo");
-            Control<TextBlock>("SettingsStatus").Text = State.LanSharingEnabled ? L("设置自动保存 · 已开启局域网共享", "Settings save automatically · LAN sharing enabled") : L("设置自动保存 · 数据只在本机", "Settings save automatically · local data only");
+            Control<TextBlock>("SettingsStatus").Text = SettingsFooterText;
             Control<TextBlock>("EditTitle").Text = L("编辑事项", "Edit task");
             Control<TextBlock>("EditSubtitle").Text = L("修改内容后保存，最多 500 字", "Edit and save, up to 500 characters");
             Control<TextBlock>("EditHelp").Text = L("点击其他位置保存 · Esc 取消 · Ctrl+Enter 保存", "Click outside to save · Esc cancels · Ctrl+Enter saves");
@@ -509,12 +546,13 @@ namespace DesktopTodo
             Control<Button>("GroupBack").Content = L("返回", "Back");
             Control<Button>("GroupCreateButton").Content = L("新建分组", "Create group");
             Control<TextBlock>("GroupStatus").Text = L("事项删除可撤销；删除分组不会删除其中的待办", "Task deletion is undoable; removing a group keeps its tasks");
-            string[] names = { "forest", "ocean", "coral", "sun", "mint", "sky" };
-            string[] english = { "Forest", "Ocean", "Coral", "Sun", "Mint", "Sky" };
+            string[] names = { "graphite", "forest", "ocean", "coral", "sun", "mint", "sky" };
+            string[] english = { "Soft white", "Forest", "Ocean", "Coral", "Sun", "Mint", "Sky" };
             for (int i = 0; i < names.Length; i++)
             {
                 RadioButton theme = Control<RadioButton>("Theme" + Char.ToUpperInvariant(names[i][0]) + names[i].Substring(1));
-                if (theme != null) theme.Content = IsEnglish ? english[i] : ThemeCatalog.Get(names[i]).Name;
+                theme.Content = IsEnglish ? english[i] : ThemeCatalog.Get(names[i]).Name;
+                System.Windows.Automation.AutomationProperties.SetName(theme, (string)theme.Content);
             }
             UpdateSettingsCategoryLabels();
             RefreshStatus();
@@ -525,7 +563,7 @@ namespace DesktopTodo
             Control<FrameworkElement>("MainPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("SettingsPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("LanguageWelcomePanel").Visibility = Visibility.Visible;
-            AnimateIn(Control<FrameworkElement>("LanguageWelcomePanel"));
+            AnimateIn(Control<FrameworkElement>("LanguageWelcomePanel"), page: true);
         }
 
         private void SelectLanguage(string language, bool firstRun)
@@ -535,13 +573,13 @@ namespace DesktopTodo
             Control<FrameworkElement>("LanguageWelcomePanel").Visibility = Visibility.Collapsed;
             if (firstRun) Control<FrameworkElement>("MainPanel").Visibility = Visibility.Visible;
             ApplyLanguage(); NotifyChanged(); Refresh(); RefreshSettings();
-            if (firstRun) AnimateIn(Control<FrameworkElement>("MainPanel"));
+            if (firstRun) AnimateIn(Control<FrameworkElement>("MainPanel"), page: true);
         }
 
-        private void AnimateIn(FrameworkElement element)
+        private void AnimateIn(FrameworkElement element, bool page = false)
         {
             if (element == null) return;
-            if (!Window.IsVisible || !SystemParameters.ClientAreaAnimation)
+            if (!Window.IsVisible || !MotionEnabled)
             {
                 UiAnimation.Release(element);
                 element.BeginAnimation(UIElement.OpacityProperty, null);
@@ -549,12 +587,32 @@ namespace DesktopTodo
                 element.RenderTransform = null;
                 return;
             }
-            UiAnimation.CacheFor(element, 230);
-            element.Opacity = 0;
-            TranslateTransform translate = new TranslateTransform(0, 8);
-            element.RenderTransform = translate;
-            element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            UiAnimation.Release(element);
+            element.RenderTransform = null;
+            element.Opacity = 1;
+            element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(page ? .88 : 0, 1, TimeSpan.FromMilliseconds(page ? 90 : 120))
+                { FillBehavior = FillBehavior.Stop });
+        }
+        private void ApplyMotionPreference()
+        {
+            MotionPreference.SetEnabled(Window, !State.ReduceMotion);
+            if (MotionEnabled) return;
+            foreach (string name in new[] { "SettingsPanel", "MainPanel", "GroupPanel", "EditPanel", "ReminderPanel", "OverlaySurface", "PositionOverlay" })
+            {
+                FrameworkElement element = Control<FrameworkElement>(name);
+                if (element == null) continue;
+                element.BeginAnimation(UIElement.OpacityProperty, null); element.Opacity = 1;
+                UiAnimation.Release(element); element.RenderTransform = null;
+            }
+            if (settingsCategoryLayer != null)
+            {
+                EndSettingsPageMorph();
+                FinishAdvancedReveals();
+                FinishTaskChecks(true);
+                FinishSettingsCategoryTransition();
+            }
+            FinishCompletedReveal();
+            if (toastSurface != null) { toastSurface.BeginAnimation(UIElement.OpacityProperty, null); toastSurface.Opacity = 1; }
         }
         private void SizeCompletedArea()
         {
@@ -656,6 +714,7 @@ namespace DesktopTodo
             resizeTarget = resizeRect; resizeMoved = false; resizeScale = LogicalScreenScale;
             resizeWork = Native.MonitorFor(resizeRect).Work;
             Desktop.BeginResize(); resizing = true;
+            BeginCompanionResize();
         }
 
         private void ContinueLiveResize()
@@ -664,7 +723,7 @@ namespace DesktopTodo
             Native.Point cursor; Native.GetPhysicalCursorPos(out cursor);
             if (!resizeMoved && !PastDragThreshold(resizeStart, cursor, resizeScale)) return;
             resizeMoved = true;
-            Native.Rect next = ResizeGeometry(resizeRect, resizeStart, cursor, resizeScale, resizeWork, resizeDirection);
+            Native.Rect next = ApplyCompanionResize(ResizeGeometry(resizeRect, resizeStart, cursor, resizeScale, resizeWork, resizeDirection));
             if (next.Left == resizeTarget.Left && next.Top == resizeTarget.Top && next.Right == resizeTarget.Right && next.Bottom == resizeTarget.Bottom) return;
             resizeTarget = next;
             // Resize the real WPF surface on every pointer update. Text, spacing and DPI
@@ -731,11 +790,28 @@ namespace DesktopTodo
             }
             return closest;
         }
-        private Native.Rect DragGeometry(Native.Point cursor, Native.MonitorArea monitor, bool constrain)
+        private Native.Rect DragGeometry(Native.Point cursor, Native.MonitorArea monitor, double scale, bool commit,
+            out DisplayPlacement placement, out bool restoreSaved)
         {
-            double targetScale;
-            if (!dragDisplayScales.TryGetValue(monitor.Handle, out targetScale)) targetScale = Native.MonitorScale(monitor.Handle);
-            return DpiMoveGeometry(dragRect, dragStart, cursor, dragScale, targetScale, dragWidth, dragHeight, monitor.Work, constrain);
+            restoreSaved = false;
+            placement = new DisplayPlacement { Width = dragWidth, Height = dragHeight };
+            bool crossing = monitor.Handle != dragMonitor;
+            if (crossing)
+            {
+                restoreSaved = DisplayLayout.TryGetForMonitor(State, monitor, scale, out placement);
+                if (!restoreSaved) placement = DisplayLayout.Default(State, monitor.Work, scale);
+            }
+            Native.Rect fitted = DisplayLayout.Fit(placement, monitor.Work, scale);
+            if (commit && restoreSaved) return fitted;
+
+            int width = fitted.Right - fitted.Left, height = fitted.Bottom - fitted.Top;
+            // Keep the pointer over the same relative spot when the next
+            // display has a different saved width or height.
+            int x = cursor.X - (int)Math.Round((dragStart.X - dragRect.Left) * (double)width / Math.Max(1, dragRect.Right - dragRect.Left));
+            int y = cursor.Y - (int)Math.Round((dragStart.Y - dragRect.Top) * (double)height / Math.Max(1, dragRect.Bottom - dragRect.Top));
+            Native.Rect preview = new Native.Rect { Left = x, Top = y, Right = x + width, Bottom = y + height };
+            Native.Rect snapped = ApplyCompanionSnap(preview, monitor);
+            return crossing || commit ? ConstrainMoveToWork(snapped, monitor.Work) : snapped;
         }
         internal static bool PastDragThreshold(Native.Point start, Native.Point current, double scale)
         {
@@ -762,6 +838,7 @@ namespace DesktopTodo
                 Math.Abs(dragHeight * dragScale * fit - (dragRect.Bottom - dragRect.Top)) > 2)
             { dragWidth = (dragRect.Right - dragRect.Left) / dragScale; dragHeight = (dragRect.Bottom - dragRect.Top) / dragScale; }
             dragMoved = false; previewAttempted = false; dragging = true;
+            BeginCompanionSnap();
         }
         internal void ContinueWindowMove(Native.Point current, bool refreshCursorAfterCapture = false)
         {
@@ -773,13 +850,20 @@ namespace DesktopTodo
             // modes: translate one immutable native surface for the entire gesture.
             if (!previewAttempted)
             {
+                EndSettingsPageMorph();
+                FinishSettingsCategoryTransition();
                 previewAttempted = true; BeginMovePreview(dragRect);
                 // Capture may take longer on high DPI displays. Never move using
                 // the pointer sampled before that work.
                 if (refreshCursorAfterCapture) Native.GetPhysicalCursorPos(out current);
             }
-            dragTarget = DragGeometry(current, DragDisplayAt(current), false);
-            if (MovePreviewActive) UpdateMovePreview(dragTarget);
+            Native.MonitorArea display = DragDisplayAt(current);
+            double scale;
+            if (!dragDisplayScales.TryGetValue(display.Handle, out scale)) scale = Native.MonitorScale(display.Handle);
+            DisplayPlacement placement;
+            bool restoreSaved;
+            dragTarget = DragGeometry(current, display, scale, false, out placement, out restoreSaved);
+            if (MovePreviewActive) UpdateMovePreview(dragTarget, scale);
             else Desktop.Move(dragTarget.Left, dragTarget.Top, dragTarget.Right - dragTarget.Left, dragTarget.Bottom - dragTarget.Top);
         }
         internal void QueueWindowMove(Native.Point current)
@@ -795,19 +879,19 @@ namespace DesktopTodo
         {
             try
             {
-                BitmapSource snapshot = CaptureGestureSnapshot(rect);
+                BitmapSource snapshot;
+                using (Wallpaper.SolidDuringCapture())
+                    snapshot = CaptureGestureSnapshot(rect);
                 if (snapshot == null) return false;
                 // Build the complete surface while hidden. Native clipping removes
                 // the live HWND synchronously, rather than leaving its previous
                 // opacity/shadow frame behind until WPF renders again.
                 movePreview = new GesturePreview(snapshot, rect, false);
-                dragCardOpacity = Control<Border>("Card").Opacity;
-                dragThumbOpacity = Control<Thumb>("ResizeThumb").Opacity;
+                movePreviewScale = Native.MonitorScale(Native.MonitorFor(rect).Handle);
+                movePreviewOrigin = rect;
+                ClearSettlingMovePreview(false);
                 moveSourceClip = new GestureWindowClip(Desktop.Handle);
                 movePreview.Show();
-                movePreviewHidCard = true;
-                Control<Border>("Card").Opacity = 0;
-                Control<Thumb>("ResizeThumb").Opacity = 0;
                 return true;
             }
             catch (Exception e)
@@ -817,10 +901,20 @@ namespace DesktopTodo
                 return false;
             }
         }
-        internal void UpdateMovePreview(Native.Rect rect)
+        internal void UpdateMovePreview(Native.Rect rect, double scale = 0)
         {
             if (!MovePreviewActive) return;
-            movePreview.Update(rect);
+            Native.Rect previous = movePreview.LastRect;
+            BitmapSource bitmap = null;
+            if (scale <= 0) scale = Native.MonitorScale(Native.MonitorFor(rect).Handle);
+            if (previous.Right - previous.Left != rect.Right - rect.Left || previous.Bottom - previous.Top != rect.Bottom - rect.Top ||
+                Math.Abs(scale - movePreviewScale) > .001)
+            {
+                using (Wallpaper.SolidDuringCapture())
+                    bitmap = CaptureGestureLayout(rect, scale);
+            }
+            movePreview.Update(rect, bitmap);
+            movePreviewScale = scale;
         }
         private void FinishMove(FrameworkElement header, bool commit, Native.Point? testCursor = null)
         {
@@ -835,21 +929,33 @@ namespace DesktopTodo
             dragging = false;
             if (header.IsMouseCaptured) header.ReleaseMouseCapture();
             Native.MonitorArea targetMonitor = Native.MonitorAt(releaseCursor);
+            bool crossScreen = dragMonitor != targetMonitor.Handle;
             // Re-sample on release; the last mouse-move can precede the final point.
             // Cancel never resizes the proxy or reads a draft into persistent state.
-            if (commit && dragMoved) dragTarget = DragGeometry(releaseCursor, targetMonitor, true);
-            UpdateMovePreview(dragTarget);
-            bool crossScreen = dragMonitor != targetMonitor.Handle;
+            if (commit && dragMoved && IsReady)
+            {
+                double scale = Native.MonitorScale(targetMonitor.Handle);
+                DisplayLayout.MigrateSecondary(State, targetMonitor, scale);
+                DisplayPlacement placement;
+                bool restoreSaved;
+                dragTarget = DragGeometry(releaseCursor, targetMonitor, scale, true, out placement, out restoreSaved);
+                if (!restoreSaved)
+                {
+                    DisplayLayout.Store(State, targetMonitor.LayoutKey, targetMonitor.Work, scale,
+                        dragTarget.Left, dragTarget.Top, placement.Width, placement.Height);
+                    DisplayPlacement stored;
+                    if (DisplayLayout.TryGet(State, targetMonitor.LayoutKey, out stored)) placement = stored;
+                }
+                DisplayLayout.Activate(State, targetMonitor.LayoutKey, placement, dragTarget);
+            }
+            UpdateMovePreview(commit ? dragTarget : dragRect);
+            EndCompanionSnap();
             if (!commit && dragMoved && !MovePreviewActive && IsReady)
                 Desktop.Move(dragRect.Left, dragRect.Top, dragRect.Right - dragRect.Left, dragRect.Bottom - dragRect.Top);
             if (commit && dragMoved && IsReady)
             {
                 if (crossScreen && State.DesktopMode && !forceWindowed && !attachmentFallback)
                 {
-                    State.X = dragTarget.Left; State.Y = dragTarget.Top; State.PositionSet = true;
-                    State.Width = dragWidth; State.Height = dragHeight;
-                    SecondaryStartup.Capture(State, targetMonitor, dragTarget, true);
-                    if (!targetMonitor.IsPrimary) { State.SecondaryWidth = dragWidth; State.SecondaryHeight = dragHeight; }
                     NotifyChanged();
                     Window.Hide();
                     DisposeMovePreview();
@@ -859,10 +965,6 @@ namespace DesktopTodo
                 if (Desktop.IsAttached || !State.DesktopMode || forceWindowed || attachmentFallback)
                 {
                     Desktop.Move(dragTarget.Left, dragTarget.Top, dragTarget.Right - dragTarget.Left, dragTarget.Bottom - dragTarget.Top);
-                    State.X = dragTarget.Left; State.Y = dragTarget.Top;
-                    State.Width = dragWidth; State.Height = dragHeight;
-                    State.PositionSet = true; SecondaryStartup.Capture(State, targetMonitor, dragTarget, true);
-                    if (!targetMonitor.IsPrimary) { State.SecondaryWidth = dragWidth; State.SecondaryHeight = dragHeight; }
                     NotifyChanged();
                 }
             }
@@ -871,43 +973,62 @@ namespace DesktopTodo
         private void FinishResize(bool commit)
         {
             if (!resizing) return;
+            // DragDelta can precede the final pointer position. Re-sample before
+            // persisting, as with window movement; cancel never commits a draft.
+            if (commit && !State.Locked && IsReady) ContinueLiveResize();
             resizing = false;
+            EndCompanionResize();
             Desktop.EndResize();
             if (!commit && resizeMoved && IsReady)
                 Desktop.Move(resizeRect.Left, resizeRect.Top, resizeRect.Right - resizeRect.Left, resizeRect.Bottom - resizeRect.Top);
             else if (commit && resizeMoved && IsReady && (Desktop.IsAttached || !State.DesktopMode || forceWindowed || attachmentFallback))
             {
-                RememberGeometry(false); NotifyChanged();
+                RememberGeometry(false, true); NotifyChanged();
             }
         }
         internal void DisposeMovePreview()
         {
-            Border card = Control<Border>("Card");
-            Thumb thumb = Control<Thumb>("ResizeThumb");
-            if (movePreviewHidCard)
-            {
-                if (card != null) card.Opacity = dragCardOpacity;
-                if (thumb != null) thumb.Opacity = dragThumbOpacity;
-            }
-            if (moveSourceClip != null) { moveSourceClip.Dispose(); moveSourceClip = null; }
-            bool defer = movePreviewHidCard;
-            movePreviewHidCard = false;
+            GestureWindowClip clip = moveSourceClip; moveSourceClip = null;
             GesturePreview previous = movePreview; movePreview = null;
-            if (previous != null)
+            bool defer = false;
+            try
             {
-                // Keep the last bitmap until the restored/new WPF card has had its render
-                // pass. RebuildRequested runs at Normal priority before this cleanup.
-                if (defer && !Window.Dispatcher.HasShutdownStarted)
-                    Window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
-                    {
-                        // The restored WPF card has rendered at its final position. Wait
-                        // for DWM to present that frame before removing the frozen preview,
-                        // preventing a one-frame desktop flash at the hand-off.
-                        GesturePreview.FlushComposition();
-                        previous.Dispose();
-                    }));
-                else previous.Dispose();
+                Wallpaper.Refresh();
+                if (previous != null && IsReady && !Window.Dispatcher.HasShutdownStarted)
+                {
+                    Native.Rect current;
+                    defer = !Window.IsVisible || !Native.PhysicalWindowRect(Desktop.Handle, out current) ||
+                        current.Right - current.Left != movePreviewOrigin.Right - movePreviewOrigin.Left ||
+                        current.Bottom - current.Top != movePreviewOrigin.Bottom - movePreviewOrigin.Top ||
+                        Native.MonitorFor(current).Handle != Native.MonitorFor(movePreviewOrigin).Handle;
+                }
             }
+            finally
+            {
+                // Restore the prepared live surface and retire the same-size
+                // proxy together, with no rendering work between the two calls.
+                if (clip != null) clip.Dispose();
+                if (previous != null && !defer) previous.Dispose();
+            }
+            if (!defer) return;
+
+            // A cross-monitor move or desktop reattachment can need a new
+            // surface. Keep one copy through the render, with cancellable ownership.
+            ClearSettlingMovePreview(false);
+            settlingMovePreview = previous;
+            settlingMoveCleanup = Window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,
+                new Action(delegate { ClearSettlingMovePreview(true); }));
+        }
+
+        private static void ClearSettlingMovePreview(bool awaitComposition)
+        {
+            GesturePreview previous = settlingMovePreview;
+            if (previous == null) return;
+            settlingMovePreview = null;
+            DispatcherOperation cleanup = settlingMoveCleanup; settlingMoveCleanup = null;
+            if (cleanup != null && cleanup.Status == DispatcherOperationStatus.Pending) cleanup.Abort();
+            if (awaitComposition) GesturePreview.FlushComposition();
+            previous.Dispose();
         }
         private BitmapSource CaptureGestureSnapshot(Native.Rect rect)
         {
@@ -917,6 +1038,35 @@ namespace DesktopTodo
             if (width <= 0 || height <= 0) return null;
             RenderTargetBitmap bitmap = new RenderTargetBitmap(width, height, 96 * width / root.ActualWidth, 96 * height / root.ActualHeight, PixelFormats.Pbgra32);
             bitmap.Render(root); bitmap.Freeze(); return bitmap;
+        }
+        private BitmapSource CaptureGestureLayout(Native.Rect rect, double scale)
+        {
+            var root = Window.Content as FrameworkElement;
+            if (root == null || root.ActualWidth <= 0 || root.ActualHeight <= 0) return null;
+            Size original = root.RenderSize;
+            double originalScale = contentScale;
+            Grid dpiSurface = Control<Grid>("DpiSurface");
+            Transform originalDpi = dpiSurface.LayoutTransform;
+            int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+            var size = new Size(width / scale, height / scale);
+            Thickness gutter = Control<Border>("Card").Margin;
+            try
+            {
+                // Reflow for the destination's proportions while the source
+                // HWND is clipped. The bitmap has the same pixel pitch on
+                // both axes, so text and round controls retain their shapes.
+                dpiSurface.LayoutTransform = Transform.Identity;
+                SetContentScale(AdaptiveContentScale(size.Width - gutter.Left - gutter.Right, size.Height - gutter.Top - gutter.Bottom));
+                root.Measure(size); root.Arrange(new Rect(size)); UpdateCardClip();
+                var bitmap = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                bitmap.Render(root); bitmap.Freeze(); return bitmap;
+            }
+            finally
+            {
+                dpiSurface.LayoutTransform = originalDpi;
+                SetContentScale(originalScale);
+                root.Measure(original); root.Arrange(new Rect(original)); UpdateCardClip();
+            }
         }
         private static bool IsButtonSource(DependencyObject source)
         {
@@ -956,29 +1106,49 @@ namespace DesktopTodo
             IsReady = true;
             PlaceOnScreen(false);
             UpdateDisplayCompensation();
+            Wallpaper.Request();
             RefreshStatus();
         }
         public void PlaceOnScreen(bool reset)
         {
             Native.Point cursor; Native.GetPhysicalCursorPos(out cursor);
-            Native.MonitorArea screen = State.PositionSet && !reset ? Native.MonitorAt(new Native.Point { X = (int)State.X + 1, Y = (int)State.Y + 1 }) : Native.MonitorAt(cursor);
+            string preferred = reset ? null : State.LayoutDisplay;
+            Native.MonitorArea screen = String.IsNullOrEmpty(preferred) ? null :
+                DisplayLayout.Find(preferred, SecondaryStartup.AvailableMonitors());
+            if (screen == null)
+                screen = State.PositionSet && !reset && String.IsNullOrEmpty(preferred)
+                    ? Native.MonitorAt(new Native.Point { X = (int)State.X + 1, Y = (int)State.Y + 1 })
+                    : Native.MonitorAt(cursor);
             double scale = Native.MonitorScale(screen.Handle);
-            int width = (int)Math.Round(State.Width * scale), height = (int)Math.Round(State.Height * scale);
-            System.Drawing.Rectangle work = screen.Work;
-            int x = State.PositionSet && !reset ? (int)State.X : work.Right - width - 32;
-            int y = State.PositionSet && !reset ? (int)State.Y : work.Top + 52;
-            double fit = Math.Min(1, Math.Min(work.Width / (double)width, work.Height / (double)height));
-            width = Math.Max(1, (int)Math.Round(width * fit)); height = Math.Max(1, (int)Math.Round(height * fit));
-            x = Math.Max(work.Left, Math.Min(work.Right - width, x));
-            y = Math.Max(work.Top, Math.Min(work.Bottom - height, y));
-            Desktop.Move(x, y, width, height);
+            DisplayLayout.MigrateSecondary(State, screen, scale);
+            DisplayPlacement placement;
+            bool hasLayout = DisplayLayout.TryGet(State, screen.LayoutKey, out placement);
+            if (reset || !hasLayout)
+            {
+                placement = DisplayLayout.Default(State, screen.Work, scale);
+                if (!reset && String.IsNullOrEmpty(preferred))
+                {
+                    placement.Width = State.Width; placement.Height = State.Height;
+                    placement.X = State.PositionSet ? (State.X - screen.Work.Left) / scale : screen.Work.Width / scale - placement.Width - 32;
+                    placement.Y = State.PositionSet ? (State.Y - screen.Work.Top) / scale : 52;
+                }
+            }
+            Native.Rect rect = DisplayLayout.Fit(placement, screen.Work, scale);
+            // A disconnected screen remains the preferred screen. The temporary
+            // placement must not erase its saved position or the fallback's layout.
+            string key = preferred ?? screen.LayoutKey;
+            DisplayLayout.Activate(State, key, placement, rect);
+            if (key == screen.LayoutKey && (reset || !hasLayout))
+                DisplayLayout.Store(State, key, screen.Work, scale, rect.Left, rect.Top, placement.Width, placement.Height);
+            Desktop.Move(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
             UpdateDisplayCompensation();
         }
-        public void RememberGeometry(bool preserveWorkFit = true)
+        public void RememberGeometry(bool preserveWorkFit = true, bool userChanged = false)
         {
             if (!IsReady || !Native.IsWindow(Desktop.Handle)) return;
             if (State.DesktopMode && !forceWindowed && !attachmentFallback && !Desktop.IsAttached) return;
-            Native.Rect rect; Native.PhysicalWindowRect(Desktop.Handle, out rect);
+            Native.Rect rect;
+            if (!Native.PhysicalWindowRect(Desktop.Handle, out rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
             State.X = rect.Left; State.Y = rect.Top;
             Native.MonitorArea monitor = Native.MonitorFor(rect);
             double scale = Native.MonitorScale(monitor.Handle);
@@ -988,9 +1158,11 @@ namespace DesktopTodo
                 Math.Abs(State.Height * scale * fit - (rect.Bottom - rect.Top)) <= 2;
             if (!keepPreferred) { State.Width = (rect.Right - rect.Left) / scale; State.Height = (rect.Bottom - rect.Top) / scale; }
             State.PositionSet = true;
-            SecondaryStartup.Capture(State, monitor, rect);
-            if (keepPreferred && !monitor.IsPrimary && String.Equals(State.SecondaryDeviceName, monitor.DeviceName, StringComparison.OrdinalIgnoreCase))
-            { State.SecondaryWidth = State.Width; State.SecondaryHeight = State.Height; }
+            if (userChanged)
+            {
+                DisplayLayout.Store(State, monitor.LayoutKey, monitor.Work, scale, rect.Left, rect.Top, State.Width, State.Height);
+                State.LayoutDisplay = monitor.LayoutKey;
+            }
         }
         public void AddFromInput()
         {
@@ -1056,14 +1228,20 @@ namespace DesktopTodo
         { IsSaved = false; if (SettingsChanged != null) SettingsChanged(); else if (Changed != null) Changed(); }
         public void Refresh()
         {
+            CancelCompletedPage();
+            FinishCompletedReveal();
+            FinishTaskChecks(false);
             UiDrag.Cancel(Window);
-            StackPanel pending = Control<StackPanel>("PendingList"), completed = Control<StackPanel>("CompletedList");
+            PendingGroupPanel pending = Control<PendingGroupPanel>("PendingList");
+            StackPanel completed = Control<StackPanel>("CompletedList");
             List<UIElement> nextPending = new List<UIElement>(), nextCompleted = new List<UIElement>();
             compactSearchLayout = CompactSearch;
+            virtualizeTasks = State.Items.Count(i => !i.Deleted && !i.IsCompleted) > 100;
             UpdateRowAppearance();
             foreach (string key in headingCache.Keys.Where(key => key != "__ungrouped__" && !State.Groups.Any(g => g.Id == key)).ToArray()) headingCache.Remove(key);
             List<TodoItem> visiblePending = VisiblePending().ToList();
-            if (State.DisableGroups || State.Groups.Count == 0)
+            pending.CardsEnabled = !State.DisableGroups && State.Groups.Count != 0;
+            if (!pending.CardsEnabled)
                 foreach (TodoItem item in visiblePending) nextPending.Add(CachedTaskRow(item));
             else
             {
@@ -1090,6 +1268,7 @@ namespace DesktopTodo
             if (compactSearchLayout) { ReconcileRows(completed, nextCompleted); ReconcileRows(pending, nextPending); }
             else { ReconcileRows(pending, nextPending); ReconcileRows(completed, nextCompleted); }
             PruneRowCache();
+            pendingViewport.SetRows(pending.Children.OfType<ViewportTaskRow>());
             Control<Grid>("CompletedDock").Visibility = compactSearchLayout ? Visibility.Collapsed : Visibility.Visible;
             Control<TextBlock>("PendingSectionLabel").Text = compactSearchLayout ? L("搜索结果", "Search results") : L("未完成", "Pending");
             int count = visiblePending.Count, done = VisibleCompleted().Count();
@@ -1113,11 +1292,7 @@ namespace DesktopTodo
             RefreshStatus(); UpdateProgress();
         }
 
-        private void RefreshCompletedRows()
-        {
-            Refresh();
-        }
-        private static void ReconcileRows(StackPanel panel, IList<UIElement> desired)
+        internal static void ReconcileRows(StackPanel panel, IList<UIElement> desired)
         {
             HashSet<UIElement> keep = new HashSet<UIElement>(desired);
             for (int i = panel.Children.Count - 1; i >= 0; i--)
@@ -1133,7 +1308,7 @@ namespace DesktopTodo
         }
         private void UpdateRowAppearance()
         {
-            string next = State.Language + ":" + State.DisableGroups + ":" + CompactSearch +
+            string next = State.Language + ":" + State.DisableGroups + ":" + CompactSearch + ":" + virtualizeTasks +
                 ":" + String.Join("|", State.OrderedGroups.Select(g => g.Id + ":" + g.Name + ":" + g.Pinned));
             if (next == rowAppearance) return;
             rowCache.Clear(); rowAppearance = next;
@@ -1150,12 +1325,24 @@ namespace DesktopTodo
             string signature = item.Text + "\0" + item.CompletedAt + ":" + item.CreatedAt + ":" + item.Pinned + ":" + item.GroupId + ":" + item.ReminderIntervalMinutes + ":" + item.DailyReminderMinutesPlusOne + ":" + item.ReminderManaged;
             CachedRow cached;
             if (!rowCache.TryGetValue(item.Id, out cached) || cached.Signature != signature || cached.Item != item)
-            { cached = new CachedRow { Item = item, Signature = signature, Row = CreateRow(item) }; rowCache[item.Id] = cached; }
+            {
+                Grid row;
+                if (virtualizeTasks && !item.IsCompleted)
+                {
+                    row = new ViewportTaskRow(item, delegate { return CreateRow(item, false); }, delegate(double width) { return EstimateTaskHeight(item, width); });
+                    WireTaskDrag(row, item);
+                }
+                else row = CreateRow(item);
+                cached = new CachedRow { Item = item, Signature = signature, Row = row }; rowCache[item.Id] = cached;
+            }
             UpdateTaskTime(cached); cached.Row.RenderTransform = Transform.Identity; cached.Row.Opacity = 1; return cached.Row;
         }
         private void UpdateTaskTime(CachedRow cached)
         {
-            TextBlock time = cached.Row.Children.OfType<TextBlock>().FirstOrDefault(t => Object.Equals(t.Tag, "ItemTime"));
+            ViewportTaskRow virtualRow = cached.Row as ViewportTaskRow;
+            if (virtualRow != null) virtualRow.RefreshEstimate();
+            Grid body = virtualRow == null ? cached.Row : virtualRow.Body;
+            TextBlock time = body == null ? null : body.Children.OfType<TextBlock>().FirstOrDefault(t => Object.Equals(t.Tag, "ItemTime"));
             if (time == null) return;
             time.Visibility = State.HideItemTimes ? Visibility.Collapsed : Visibility.Visible;
             time.Text = ItemTime(cached.Item);
@@ -1170,32 +1357,31 @@ namespace DesktopTodo
 
         private IEnumerable<TodoItem> VisiblePending() { return State.Pending.Where(MatchesSearch); }
         private IEnumerable<TodoItem> VisibleCompleted() { return State.Completed.Where(MatchesSearch); }
-        private void AppendPendingGroup(StackPanel panel, IList<TodoItem> all, string groupId, string name, List<UIElement> desired)
+        private void AppendPendingGroup(StackPanel panel, IList<TodoItem> items, string groupId, string name, List<UIElement> desired)
         {
-            List<TodoItem> items = all.ToList();
+            // Keep empty groups available in the picker/manager, but do not
+            // reserve a heading or a drop target in the pending task list.
+            if (items.Count == 0) return;
             string collapseKey = groupId ?? "__ungrouped__";
             bool collapsed = searchQuery.Length > 0 ? searchCollapsedGroups.Contains(collapseKey) : State.CollapsedGroupIds.Contains(collapseKey);
-            if (searchQuery.Length > 0 && items.Count == 0) return;
             TodoGroup currentGroup = State.Groups.FirstOrDefault(g => g.Id == groupId);
             string signature = name + ":" + items.Count + ":" + collapsed + ":" + CompactSearch + ":" + (searchQuery.Length > 0) + ":" + (currentGroup != null && currentGroup.Pinned) + ":" + State.Language;
             CachedHeading cached;
             if (headingCache.TryGetValue(collapseKey, out cached) && cached.Signature == signature)
             {
-                cached.Heading.Margin = new Thickness(0, desired.Count == 0 ? 0 : 7, 0, 2);
-                desired.Add(cached.Heading);
-                if (!collapsed) foreach (TodoItem item in items) desired.Add(CachedTaskRow(item));
+                AppendGroupRows(cached.Heading, items, collapsed, desired);
                 return;
             }
-            Grid heading = new Grid { Height = 26, Margin = new Thickness(0, desired.Count == 0 ? 0 : 7, 0, 2), Background = Brushes.Transparent,
+            Grid heading = new Grid { Height = 28, Background = Brushes.Transparent,
                 UseLayoutRounding = false, SnapsToDevicePixels = false };
-            heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+            heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
             heading.ColumnDefinitions.Add(new ColumnDefinition());
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Button fold = new Button { Style = Window.Resources["IconButton"] as Style, Width = 22, Height = 22,
-                Padding = new Thickness(2), Content = UiGlyphs.Chevron(collapsed),
-                Foreground = Brush("MutedBrush"), ToolTip = collapsed ? L("展开分组", "Expand group") : L("折叠分组", "Collapse group"),
-                FocusVisualStyle = null };
-            fold.VerticalAlignment = VerticalAlignment.Center;
+            // Center the full hit area on the same axis as the task circles.
+            Button fold = new Button { Style = Window.Resources["IconButton"] as Style, Width = 24, Height = 22,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(-4, 0, 0, 0), Padding = new Thickness(0), Content = UiGlyphs.Chevron(collapsed),
+                ToolTip = collapsed ? L("展开分组", "Expand group") : L("折叠分组", "Collapse group"), FocusVisualStyle = null };
             fold.SetResourceReference(Button.ForegroundProperty, "MutedBrush");
             System.Windows.Automation.AutomationProperties.SetName(fold, collapsed ? L("展开分组", "Expand group") : L("折叠分组", "Collapse group"));
             fold.Click += delegate
@@ -1209,9 +1395,9 @@ namespace DesktopTodo
                 else State.CollapsedGroupIds.Add(collapseKey);
                 NotifyChanged(); Refresh();
             };
-            TextBlock label = new TextBlock { Text = name, FontSize = 10.5, FontWeight = FontWeights.Medium, Foreground = Brush("MutedBrush"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            TextBlock label = new TextBlock { Text = name, FontSize = 12.5, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             UiGlyphs.CenterLabelInk(label);
-            label.SetResourceReference(TextBlock.ForegroundProperty, currentGroup != null && currentGroup.Pinned ? "AccentBrush" : "MutedBrush");
+            label.SetResourceReference(TextBlock.ForegroundProperty, currentGroup != null && currentGroup.Pinned ? "AccentBrush" : "TextBrush");
             heading.ContextMenu = GroupContextMenu(groupId);
             UiDrag.GroupBoundary(heading, "DeskTodo.Group");
             UiDrag.Target(heading, "DeskTodo.Task",
@@ -1224,14 +1410,26 @@ namespace DesktopTodo
                 UiDrag.Target(heading, "DeskTodo.Group", delegate(object moving, bool after) { MoveGroup(moving as string, groupId, after); },
                     delegate(object moving) { return CanMoveGroup(moving as string, groupId); });
             }
-            TextBlock count = new TextBlock { Text = items.Count.ToString(), FontSize = 10, Foreground = Brush("MutedBrush"), VerticalAlignment = VerticalAlignment.Center };
+            TextBlock count = new TextBlock { Text = items.Count.ToString(), FontSize = 10.5, MinWidth = 23, TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center };
             count.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             UiGlyphs.CenterLabelInk(count);
             heading.Children.Add(fold); Grid.SetColumn(label, 1); heading.Children.Add(label);
             Grid.SetColumn(count, 2); heading.Children.Add(count);
             headingCache[collapseKey] = new CachedHeading { Signature = signature, Heading = heading };
+            AppendGroupRows(heading, items, collapsed, desired);
+        }
+        private void AppendGroupRows(Grid heading, IList<TodoItem> items, bool collapsed, List<UIElement> desired)
+        {
+            heading.Margin = new Thickness(10, desired.Count == 0 ? 6 : 13, 10, collapsed ? 5 : 0);
             desired.Add(heading);
-            if (!collapsed) foreach (TodoItem item in items) desired.Add(CachedTaskRow(item));
+            if (collapsed) return;
+            foreach (TodoItem item in items)
+            {
+                Grid row = CachedTaskRow(item);
+                row.Margin = new Thickness(10, 0, 10, 0);
+                desired.Add(row);
+            }
         }
         private string ActiveGroupName()
         {
@@ -1349,6 +1547,9 @@ namespace DesktopTodo
         private void ShowGroupMenu()
         {
             if (State.DisableGroups) return;
+            Button button = Control<Button>("AddGroupButton");
+            if (button.ContextMenu != null && button.ContextMenu.IsOpen)
+            { button.ContextMenu.IsOpen = false; return; }
             ContextMenu menu = new ContextMenu { Style = Window.Resources["TaskMenu"] as Style, FontFamily = Window.FontFamily, FontSize = 12.5 };
             ConfigureMenuScale(menu);
             menu.Opened += delegate { foreach (string key in new[] { "CardBrush", "TextBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key]; };
@@ -1357,14 +1558,14 @@ namespace DesktopTodo
             menu.Items.Add(new Separator());
             MenuItem manage = new MenuItem { Header = L("创建分组…", "Create group…"), Style = Window.Resources["TaskMenuItem"] as Style };
             manage.Click += delegate { OpenGroupName(); }; menu.Items.Add(manage);
-            Button button = Control<Button>("AddGroupButton");
-            button.ContextMenu = menu;
+            UiInteraction.BindDropdownMenu(button, menu);
             menu.PlacementTarget = button; menu.Placement = PlacementMode.Bottom; menu.IsOpen = true;
         }
         private void AddGroupChoice(ContextMenu menu, string groupId, string label)
         {
             bool selected = String.Equals(State.ActiveGroupId ?? "", groupId ?? "", StringComparison.Ordinal);
-            MenuItem choice = new MenuItem { Header = (selected ? "✓  " : "    ") + label, Style = Window.Resources["TaskMenuItem"] as Style };
+            MenuItem choice = new MenuItem { Header = label, IsCheckable = true, IsChecked = selected,
+                Style = Window.Resources["GroupChoiceMenuItem"] as Style };
             choice.Click += delegate { State.ActiveGroupId = groupId; NotifyChanged(); Refresh(); }; menu.Items.Add(choice);
         }
         private void ConfigureMenuScale(ContextMenu menu)
@@ -1386,13 +1587,13 @@ namespace DesktopTodo
             Control<FrameworkElement>("MainPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("SettingsPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("GroupPanel").Visibility = Visibility.Visible;
-            RefreshGroups(); AnimateIn(Control<FrameworkElement>("GroupPanel"));
+            RefreshGroups(); AnimateIn(Control<FrameworkElement>("GroupPanel"), page: true);
         }
         private void CloseGroups()
         {
             Control<FrameworkElement>("GroupPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("MainPanel").Visibility = Visibility.Visible;
-            AnimateIn(Control<FrameworkElement>("MainPanel")); Refresh(); Input.Focus();
+            AnimateIn(Control<FrameworkElement>("MainPanel"), page: true); Refresh(); Input.Focus();
         }
         internal void CreateGroup()
         {
@@ -1498,7 +1699,29 @@ namespace DesktopTodo
             }
             list.Children.Add(surface);
         }
-        private Grid CreateRow(TodoItem item)
+        private double EstimateTaskHeight(TodoItem item, double width)
+        {
+            double clockWidth = 0;
+            double dpi = VisualTreeHelper.GetDpi(Window).PixelsPerDip;
+            if (!State.HideItemTimes)
+                clockWidth = new FormattedText(ItemTime(item), Window.Language.GetSpecificCulture(), Window.FlowDirection,
+                    new Typeface(Window.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), UiTypography.TaskTimeSize, Brushes.Black, dpi).WidthIncludingTrailingWhitespace + 8;
+            FormattedText text = new FormattedText(item.Text, Window.Language.GetSpecificCulture(), Window.FlowDirection,
+                new Typeface(Window.FontFamily, FontStyles.Normal, TaskWeight(item), FontStretches.Normal), UiTypography.TaskSize, Brushes.Black, dpi);
+            text.MaxTextWidth = Math.Max(1, width - 28 - 28 - clockWidth); text.LineHeight = UiTypography.TaskLineHeight;
+            return Math.Max(38, text.Height + 18);
+        }
+        private void WireTaskDrag(Grid row, TodoItem item)
+        {
+            if (item.IsCompleted || CompactSearch) return;
+            UiDrag.Source(row, item, "DeskTodo.Task");
+            UiDrag.Target(row, "DeskTodo.Task", delegate(object moving, bool after) { MoveTask(moving as TodoItem, item.GroupId, item, after); },
+                delegate(object moving) { return CanReorderTaskBeside(moving as TodoItem, item); });
+        }
+        private static FontWeight TaskWeight(TodoItem item)
+        { return item.Pinned && !item.IsCompleted ? FontWeights.SemiBold : FontWeights.Normal; }
+
+        private Grid CreateRow(TodoItem item, bool wireDrag = true)
         {
             Grid row = new Grid { Background = Brushes.Transparent, Tag = item };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1508,19 +1731,23 @@ namespace DesktopTodo
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             // Align the visible first-line glyphs with the checkbox/menu center at 19 DIP.
             // TextBlock's line box includes extra font ascent space above numeric glyphs.
-            TextBlock text = new TextBlock { Text = item.Text, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, LineHeight = 22, Margin = new Thickness(0, 10, 0, 8) };
+            TextBlock text = new TextBlock { Text = item.Text, TextWrapping = TextWrapping.Wrap, FontSize = UiTypography.TaskSize,
+                FontWeight = TaskWeight(item), LineHeight = UiTypography.TaskLineHeight, Margin = new Thickness(0, 10, 0, 8) };
             text.SetResourceReference(TextBlock.ForegroundProperty, item.IsCompleted ? "MutedBrush" : "TextBrush");
             if (item.IsCompleted) { text.TextDecorations = TextDecorations.Strikethrough; }
-            else { text.Cursor = Cursors.Hand; text.ToolTip = L("双击编辑", "Double-click to edit"); if (item.Pinned) text.FontWeight = FontWeights.SemiBold; }
+            else { text.Cursor = Cursors.Hand; text.ToolTip = L("双击编辑", "Double-click to edit"); }
             CheckBox check = new CheckBox { IsChecked = item.IsCompleted, Style = Window.Resources["TaskCheck"] as Style };
             System.Windows.Automation.AutomationProperties.SetName(check, (item.IsCompleted ? "恢复未完成：" : "标记完成：") + item.Text);
             check.Click += delegate
             {
+                bool buttonToggled = check.IsChecked == !item.IsCompleted;
                 State.Toggle(item);
                 if (!item.IsCompleted && item.ReminderIntervalMinutes > 0) item.LastIntervalReminderAt = DateTime.UtcNow.Ticks;
-                NotifyChanged(); Refresh();
+                NotifyChanged();
+                if (buttonToggled && TryAnimateTaskCheck(row, check)) return;
+                Refresh();
             };
-            ContextMenu menu = new ContextMenu { Style = Window.Resources["TaskMenu"] as Style, FontFamily = Window.FontFamily, FontSize = 12.5 };
+            ContextMenu menu = new ContextMenu { Style = Window.Resources["TaskMenu"] as Style, FontFamily = Window.FontFamily, FontSize = UiTypography.TaskSize };
             menu.Opened += delegate
             {
                 foreach (string key in new[] { "CardBrush", "TextBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key];
@@ -1552,7 +1779,7 @@ namespace DesktopTodo
             row.Children.Add(check); Grid.SetColumn(text, 1); row.Children.Add(text);
             TextBlock time = new TextBlock
             {
-                Text = ItemTime(item), FontSize = 9, Foreground = Brush("MutedBrush"), Margin = new Thickness(6, 12, 2, 0),
+                Text = ItemTime(item), FontSize = UiTypography.TaskTimeSize, Foreground = Brush("MutedBrush"), Margin = new Thickness(6, 11, 2, 0),
                 VerticalAlignment = VerticalAlignment.Top, Visibility = State.HideItemTimes ? Visibility.Collapsed : Visibility.Visible,
                 ToolTip = item.IsCompleted ? "完成时间" : "添加时间", Tag = "ItemTime"
             };
@@ -1562,15 +1789,16 @@ namespace DesktopTodo
             ToolTipService.SetPlacement(more, PlacementMode.Left);
             ToolTipService.SetHorizontalOffset(more, -8);
             System.Windows.Automation.AutomationProperties.SetName(more, (item.IsCompleted ? "删除（可撤销）：" : "编辑、复制、提醒或删除：") + item.Text);
-            more.Click += delegate { if (item.IsCompleted) Remove(item); else { menu.PlacementTarget = more; menu.Placement = PlacementMode.Left; menu.IsOpen = true; } };
+            if (!item.IsCompleted) UiInteraction.BindDropdownMenu(more, menu);
+            more.Click += delegate
+            {
+                if (item.IsCompleted) { Remove(item); return; }
+                if (menu.IsOpen) { menu.IsOpen = false; return; }
+                menu.PlacementTarget = more; menu.Placement = PlacementMode.Left; menu.IsOpen = true;
+            };
             row.MouseEnter += delegate { more.Opacity = 1; }; row.MouseLeave += delegate { more.Opacity = 0.65; };
             Grid.SetColumn(more, 4); row.Children.Add(more);
-            if (!item.IsCompleted && !CompactSearch)
-            {
-                UiDrag.Source(row, item, "DeskTodo.Task");
-                UiDrag.Target(row, "DeskTodo.Task", delegate(object moving, bool after) { MoveTask(moving as TodoItem, item.GroupId, item, after); },
-                    delegate(object moving) { return CanReorderTaskBeside(moving as TodoItem, item); });
-            }
+            if (wireDrag) WireTaskDrag(row, item);
             return row;
         }
         private UiDrag.Session testTaskDrag;
@@ -1665,6 +1893,8 @@ namespace DesktopTodo
         private Brush Brush(string name) { return (Brush)Window.Resources[name]; }
         public void RefreshStatus()
         {
+            if (IsReady && !Window.IsVisible) { statusDeferred = true; return; }
+            statusDeferred = false; StatusRefreshes++;
             Button button = Control<Button>("LockButton");
             // Lock state is communicated by the shackle shape, not a darker color.
             button.Foreground = Brush("MutedBrush");
@@ -1680,16 +1910,37 @@ namespace DesktopTodo
             Control<Button>("MinimizeButton").Visibility = State.ShowMinimizeButton ? Visibility.Visible : Visibility.Collapsed;
             Control<Button>("CloseButton").Visibility = State.ShowCloseButton ? Visibility.Visible : Visibility.Collapsed;
             Control<Button>("CompactButton").Visibility = State.ShowCompactButton ? Visibility.Visible : Visibility.Collapsed;
-            Control<TextBlock>("DateLabel").Text = DateTime.Now.ToString(IsEnglish ? "MMM d  dddd" : "M月d日  dddd", System.Globalization.CultureInfo.GetCultureInfo(IsEnglish ? "en-US" : "zh-CN"));
+            RefreshCalendar(true);
             bool wantsDesktop = State.DesktopMode && !forceWindowed;
-            string mode = Desktop.IsAttached ? L("桌面模式", "Desktop") : attachmentFallback ? L("等待桌面恢复", "Waiting for desktop") : wantsDesktop ? L("桌面挂载失败", "Desktop unavailable") : L("窗口模式", "Window");
             TextBlock status = Control<TextBlock>("StatusLabel");
-            string clock = DateTime.Now.ToString("HH:mm");
-            status.Text = (IsSavePending ? L("正在保存", "Saving") : IsSaved ? L("已自动保存", "Saved") + " " + clock : L("保存失败", "Save failed")) + " · " + mode;
+            bool failed = !IsSaved && !IsSavePending;
+            bool desktopWarning = wantsDesktop && !Desktop.IsAttached;
+            status.Text = failed ? L("保存失败 · 修改尚未写入磁盘", "Save failed · changes are not saved") :
+                desktopWarning ? L("等待桌面恢复", "Waiting for desktop") : "";
+            ((FrameworkElement)status.Parent).Visibility = failed || desktopWarning ? Visibility.Visible : Visibility.Collapsed;
+            if (failed || statusMessage == null) Control<TextBlock>("SettingsStatus").Text = SettingsFooterText;
             status.ToolTip = SaveError ?? (attachmentFallback ? "Explorer 桌面尚未就绪；当前以普通窗口显示，恢复后会自动重新嵌入。" :
                 wantsDesktop && !Desktop.IsAttached ? "正在等待 Explorer 桌面恢复；也可在设置中关闭后重新开启“嵌入桌面”。" : "数据只保存在本机；勾选即完成。");
             Control<System.Windows.Shapes.Ellipse>("StatusDot").Fill = IsSavePending ? Brush("MutedBrush") : IsSaved ? Desktop.IsAttached || !wantsDesktop || attachmentFallback ?
                 SavedStatusBrush : Brushes.DarkOrange : Brushes.IndianRed;
+        }
+        internal void RefreshCalendarIfNeeded() { RefreshCalendar(false); }
+        private string SettingsFooterText
+        {
+#if SETTINGS_MORPH_PREVIEW
+            get { return L("临时示例数据", "Temporary preview data"); }
+#else
+            get { return !IsSaved && !IsSavePending ? L("保存失败 · 修改尚未写入磁盘", "Save failed · changes are not saved") :
+                State.LanSharingEnabled ? L("已开启局域网共享", "LAN sharing enabled") : L("数据仅保存在本机", "Data stays on this device"); }
+#endif
+        }
+        private void RefreshCalendar(bool force)
+        {
+            DateTime day = DateTime.Now.Date;
+            if ((!force && renderedCalendarDate == day) || (IsReady && !Window.IsVisible)) return;
+            renderedCalendarDate = day;
+            Control<TextBlock>("DateLabel").Text = day.ToString(IsEnglish ? "MMM d  dddd" : "M月d日  dddd",
+                System.Globalization.CultureInfo.GetCultureInfo(IsEnglish ? "en-US" : "zh-CN"));
         }
         private void UpdateProgress()
         {
@@ -1720,6 +1971,10 @@ namespace DesktopTodo
             // scaling, otherwise short/wide windows lose usable list height.
             Thickness gutter = Control<Border>("Card").Margin;
             double next = AdaptiveContentScale(width - gutter.Left - gutter.Right, height - gutter.Top - gutter.Bottom);
+            SetContentScale(next);
+        }
+        private void SetContentScale(double next)
+        {
             Grid content = Control<Grid>("CardContent");
             if (content == null || (Math.Abs(next - contentScale) < 0.001 && content.LayoutTransform is ScaleTransform)) return;
             contentScale = next;
@@ -1744,17 +1999,27 @@ namespace DesktopTodo
         public void ApplyTheme()
         {
             State.ThemeId = ThemeCatalog.Normalize(State.ThemeId);
-            string signature = State.ThemeId + ":" + State.DarkMode;
+            bool highContrast = SystemParameters.HighContrast;
+            string signature = State.ThemeId + ":" + State.DarkMode + ":" + State.FrostedGlass + ":" + highContrast;
             if (signature == appliedTheme) { ApplyCardOpacity(); return; }
             appliedTheme = signature;
             ThemePalette palette = ThemeCatalog.Get(State.ThemeId);
             string[] colors = State.DarkMode ? palette.Dark : palette.Light;
             for (int i = 0; i < ThemeCatalog.ResourceNames.Length; i++)
                 Window.Resources[ThemeCatalog.ResourceNames[i]] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i]));
+            Window.Resources["SettingsPageBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+                highContrast ? colors[0] : State.DarkMode ? palette.SettingsDark : palette.SettingsLight));
+            Window.Resources["GroupCardBrush"] = new SolidColorBrush(((SolidColorBrush)Window.Resources["InputBrush"]).Color)
+                { Opacity = highContrast ? 1 : State.FrostedGlass ? .56 : .76 };
+            Window.Resources["GroupCardLineBrush"] = new SolidColorBrush(((SolidColorBrush)Window.Resources["LineBrush"]).Color)
+                { Opacity = highContrast ? 1 : .62 };
             Window.Resources["AccentTextBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ThemeCatalog.AccentText(State.ThemeId, State.DarkMode)));
-            Window.Resources["CheckLineBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(State.DarkMode ? "#777770" : "#8F8F89"));
+            Window.Resources["CheckLineBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(State.DarkMode ? "#858992" : "#848995"));
             Color outline = (Color)ColorConverter.ConvertFromString(State.DarkMode ? "#505050" : "#DADAD8");
             SolidColorBrush inputOutline = new SolidColorBrush(outline); inputOutline.Freeze(); Window.Resources["InputLineBrush"] = inputOutline;
+            ThemeAppearance.ApplyCard(Control<Border>("Card"), palette, State.DarkMode, State.FrostedGlass);
+            Wallpaper.SetMaterial();
+            Control<Image>("HeaderIcon").Source = ThemeAppearance.HeaderIcon(palette, State.DarkMode);
             ApplyCardOpacity();
         }
         private void ApplyCardOpacity()
@@ -1763,10 +2028,18 @@ namespace DesktopTodo
             // reparented into Explorer's desktop icon surface. Fade the rendered card
             // instead so the same setting works in both desktop and windowed modes.
             Window.Opacity = 1;
-            if (!movePreviewHidCard) Control<Border>("Card").Opacity = State.WindowOpacityPercent / 100.0;
+            if (Wallpaper.Refresh()) return;
+            Control<Border>("Card").Opacity = State.WindowOpacityPercent / 100.0;
+        }
+        internal void RefreshOpacityLabel()
+        {
+            TextBlock label = Control<TextBlock>("WindowOpacityLabel");
+            string caption = Wallpaper.Active ? L("背景透明度", "Background opacity") : L("界面透明度", "Interface opacity");
+            if (label.Text != caption) label.Text = caption;
         }
         private void ShowMenu()
         {
+            if (TrySettingsPageMorph(true)) return;
             SettingsOpen = true;
         }
         private bool SettingsCategoryOpen { get { return settingsCategoryLayer != null && settingsCategoryLayer.Visibility == Visibility.Visible; } }
@@ -1799,9 +2072,10 @@ namespace DesktopTodo
                 Button entry = new Button { Height = 58, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(15, 7, 12, 7),
                     Style = Window.Resources["SettingsCategoryButton"] as Style, Cursor = Cursors.Hand };
-                Grid row = new Grid(); row.ColumnDefinitions.Add(new ColumnDefinition());
+                Grid row = new Grid { UseLayoutRounding = false, SnapsToDevicePixels = false };
+                row.ColumnDefinitions.Add(new ColumnDefinition());
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                TextBlock label = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.Medium,
+                TextBlock label = new TextBlock { FontSize = 14, FontWeight = FontWeights.Medium,
                     VerticalAlignment = VerticalAlignment.Center };
                 label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
                 UiGlyphs.CenterLabelInk(label);
@@ -1810,18 +2084,30 @@ namespace DesktopTodo
                 arrow.VerticalAlignment = VerticalAlignment.Center;
                 ((System.Windows.Shapes.Path)((Grid)arrow).Children[0]).SetResourceReference(System.Windows.Shapes.Path.StrokeProperty, "MutedBrush");
                 Grid.SetColumn(arrow, 1); row.Children.Add(arrow);
-                entry.Content = row; entry.Click += delegate { OpenSettingsCategory(selected); };
+                entry.Content = row; entry.Click += delegate { OpenSettingsCategory(selected, true); };
+                AddSettingsFocusOutline(entry);
                 settingsCategoryButtons[key] = entry; original.Children.Add(entry);
             }
-            SolidColorBrush shade = new SolidColorBrush(Color.FromArgb(0x66, 0x0B, 0x17, 0x20));
-            settingsCategoryLayer = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(-1), Background = shade,
+            settingsCategoryLayer = new Grid { Visibility = Visibility.Hidden, Margin = new Thickness(-1), Background = Brushes.Transparent,
                 SnapsToDevicePixels = false };
+            var shadeBrush = new SolidColorBrush(Color.FromRgb(32, 32, 32));
+            shadeBrush.Freeze();
+            settingsCategoryShade = new System.Windows.Shapes.Rectangle
+            { Fill = shadeBrush, Opacity = SettingsShadeOpacity, IsHitTestVisible = false };
+            settingsCategoryLayer.Children.Add(settingsCategoryShade);
             Panel.SetZIndex(settingsCategoryLayer, 10);
             settingsCategoryLayer.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
-            { if (e.OriginalSource == settingsCategoryLayer) CloseSettingsCategory(); e.Handled = true; };
+            {
+                if (e.OriginalSource == settingsCategoryLayer)
+                {
+                    if (TryReopenSettingsCategory(e.GetPosition(settingsCategoryLayer))) { e.Handled = true; return; }
+                    CloseSettingsCategory();
+                }
+                e.Handled = true;
+            };
             settingsCategorySurface = new Border { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1),
                 Padding = new Thickness(17), HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center };
+                VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(.5, .5) };
             settingsCategorySurface.SetResourceReference(Border.BackgroundProperty, "CardBrush");
             settingsCategorySurface.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
             settingsCategorySurface.LayoutTransform = new ScaleTransform(contentScale, contentScale);
@@ -1830,7 +2116,7 @@ namespace DesktopTodo
             shell.RowDefinitions.Add(new RowDefinition()); settingsCategorySurface.Child = shell;
             Grid header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             header.ColumnDefinitions.Add(new ColumnDefinition()); header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            settingsCategoryTitle = new TextBlock { FontSize = 18, FontWeight = FontWeights.Medium,
+            settingsCategoryTitle = new TextBlock { FontSize = 18.5, FontWeight = FontWeights.Medium,
                 VerticalAlignment = VerticalAlignment.Center };
             settingsCategoryTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
             header.Children.Add(settingsCategoryTitle);
@@ -1838,9 +2124,13 @@ namespace DesktopTodo
                 Style = Window.Resources["IconButton"] as Style, ToolTip = "返回设置总览" };
             close.Click += delegate { CloseSettingsCategory(); };
             Grid.SetColumn(close, 1); header.Children.Add(close); shell.Children.Add(header);
-            settingsCategoryScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 4, 0) };
-            Grid.SetRow(settingsCategoryScroll, 1); shell.Children.Add(settingsCategoryScroll);
+            settingsCategoryPages = new Grid(); Grid.SetRow(settingsCategoryPages, 1); shell.Children.Add(settingsCategoryPages);
+            foreach (string key in keys)
+            {
+                ScrollViewer page = CreateSettingsPage(); page.Content = settingsCategoryContents[key];
+                settingsPageScrolls[key] = page; settingsCategoryPages.Children.Add(page);
+            }
+            settingsCategoryScroll = settingsPageScrolls[keys[0]];
             // Keep one unscaled backdrop inside the card's opacity group. Only
             // its dialog content scales. This removes overlapping rim patches
             // and their antialiasing seams at fractional DPI/content scales.
@@ -1850,6 +2140,8 @@ namespace DesktopTodo
             Grid layers = new Grid(); layers.Children.Add(content); layers.Children.Add(settingsCategoryLayer);
             card.Child = layers;
             settingsCategoryLayer.SizeChanged += delegate { UpdateSettingsCategoryClip(); SizeSettingsCategory(); };
+            InitializeSettingsCategoryTransition(close);
+            InitializeSettingsPageMorph();
             SizeSettingsCategory(); UpdateSettingsCategoryLabels();
         }
         private void SizeSettingsCategory()
@@ -1861,6 +2153,9 @@ namespace DesktopTodo
             settingsCategorySurface.Height = Double.NaN;
             settingsCategorySurface.MaxHeight = Math.Min(580, Math.Max(220, height - 32));
         }
+        private static ScrollViewer CreateSettingsPage()
+        { return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 4, 0), Visibility = Visibility.Collapsed }; }
         private void UpdateSettingsCategoryClip()
         {
             if (settingsCategoryLayer == null || settingsCategoryLayer.ActualWidth <= 0 || settingsCategoryLayer.ActualHeight <= 0) return;
@@ -1878,92 +2173,92 @@ namespace DesktopTodo
             }
             if (currentSettingsCategory != null) settingsCategoryTitle.Text = Control<TextBlock>(currentSettingsCategory).Text;
         }
-        internal void OpenSettingsCategory(string key)
+        internal void OpenSettingsCategory(string key, bool fromButton = false)
         {
-            RefreshProductivitySettings();
+            EndSettingsPageMorph();
             if (featureReady && key == "ThemeLabel") key = "CustomSectionLabel";
             StackPanel content;
             if (!settingsCategoryContents.TryGetValue(key, out content)) return;
-            ++settingsCategoryAnimationVersion;
-            if (currentSettingsCategory != null) settingsCategoryScroll.Content = null;
-            currentSettingsCategory = key; settingsCategoryScroll.Content = content;
+            bool wasHidden = !SettingsCategoryOpen;
+            bool wasClosing = settingsCategoryClosing;
+            bool changedCategory = key != currentSettingsCategory;
+            if (fromButton) settingsCategoryAnchor = key;
+            else if (changedCategory || wasHidden) settingsCategoryAnchor = null;
+            bool startTransition = wasHidden || wasClosing || changedCategory;
+            if (startTransition) ++settingsCategoryAnimationVersion;
+            settingsCategoryClosing = false;
+            if (key == "ManagementLabel") RefreshProductivitySettings();
+            settingsCategoryScroll = settingsPageScrolls[key];
+            foreach (ScrollViewer page in settingsPageScrolls.Values)
+                page.Visibility = page == settingsCategoryScroll ? Visibility.Visible : Visibility.Collapsed;
+            if (settingsFeatureScroll != null) { settingsFeatureScroll.Visibility = Visibility.Collapsed; settingsFeatureScroll.Content = null; }
+            currentSettingsCategory = key;
             settingsCategoryTitle.Text = Control<TextBlock>(key).Text;
             SizeSettingsCategory();
-            bool wasHidden = settingsCategoryLayer.Visibility != Visibility.Visible;
-            double currentOpacity = wasHidden ? 0 : settingsCategoryLayer.Opacity;
-            settingsCategoryLayer.BeginAnimation(UIElement.OpacityProperty, null);
-            bool motion = Window.IsVisible && SystemParameters.ClientAreaAnimation;
-            settingsCategoryLayer.Opacity = motion ? currentOpacity : 1;
             settingsCategoryLayer.Visibility = Visibility.Visible;
-            TranslateTransform slide = settingsCategorySurface.RenderTransform as TranslateTransform;
-            if (slide == null) { slide = new TranslateTransform(); settingsCategorySurface.RenderTransform = slide; }
-            slide.BeginAnimation(TranslateTransform.YProperty, null);
-            slide.Y = wasHidden && motion ? 8 : slide.Y;
-            if (motion)
+            if (startTransition)
             {
-                UiAnimation.CacheFor(settingsCategorySurface, 250);
-                settingsCategoryLayer.Opacity = 1;
-                settingsCategoryLayer.BeginAnimation(UIElement.OpacityProperty,
-                    new DoubleAnimation(currentOpacity, 1, TimeSpan.FromMilliseconds(180))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-                slide.BeginAnimation(TranslateTransform.YProperty,
-                    new DoubleAnimation(slide.Y, 0, TimeSpan.FromMilliseconds(210))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                UiAnimation.Release(settingsCategorySurface);
+                if (Window.IsVisible && MotionEnabled) AnimateSettingsCategory(true, wasHidden);
+                else ResetSettingsCategoryTransition();
+                if (fromButton) settingsCategoryCloseButton.Focus();
             }
-            else slide.Y = 0;
             settingsCategoryScroll.ScrollToHome();
         }
         private void CloseSettingsCategory(bool animate = true)
         {
             if (!SettingsCategoryOpen) return;
+            if (animate && settingsCategoryClosing) return;
+            settingsCategoryClosing = true;
             int version = ++settingsCategoryAnimationVersion;
-            if (!animate || !Window.IsVisible || !SystemParameters.ClientAreaAnimation) { FinishSettingsCategoryClose(version); return; }
-            UiAnimation.CacheFor(settingsCategorySurface, 190);
-            double currentOpacity = settingsCategoryLayer.Opacity;
-            DoubleAnimation fade = new DoubleAnimation(currentOpacity, 0, TimeSpan.FromMilliseconds(150))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
-            fade.Completed += delegate { if (version == settingsCategoryAnimationVersion) FinishSettingsCategoryClose(version); };
-            settingsCategoryLayer.BeginAnimation(UIElement.OpacityProperty, fade);
-            TranslateTransform slide = settingsCategorySurface.RenderTransform as TranslateTransform;
-            if (slide != null) slide.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(slide.Y, 8, TimeSpan.FromMilliseconds(150)));
+            if (!animate || !Window.IsVisible || !MotionEnabled) { FinishSettingsCategoryClose(version); return; }
+            AnimateSettingsCategory(false, false);
         }
         private void FinishSettingsCategoryClose(int version)
         {
             if (version != settingsCategoryAnimationVersion) return;
+            settingsCategoryClosing = false;
             UiAnimation.Release(settingsCategorySurface);
-            settingsCategoryLayer.BeginAnimation(UIElement.OpacityProperty, null);
-            settingsCategoryLayer.Opacity = 1;
-            settingsCategoryLayer.Visibility = Visibility.Collapsed;
-            TranslateTransform slide = settingsCategorySurface.RenderTransform as TranslateTransform;
-            if (slide != null) { slide.BeginAnimation(TranslateTransform.YProperty, null); slide.Y = 0; }
-            settingsCategoryScroll.Content = null; currentSettingsCategory = null;
+            settingsCategoryLayer.Visibility = Visibility.Hidden;
+            ResetSettingsCategoryTransition();
+            Button anchor;
+            if (settingsCategoryAnchor != null && settingsCategoryButtons.TryGetValue(settingsCategoryAnchor, out anchor) && anchor.IsVisible)
+                anchor.Focus();
+            settingsCategoryAnchor = null;
+            // Keep fixed settings pages parented and measured; only dynamic history pages are discarded.
+            if (settingsFeatureScroll != null) { settingsFeatureScroll.Content = null; settingsFeatureScroll.Visibility = Visibility.Collapsed; }
         }
         public bool SettingsOpen
         {
             get { return Control<FrameworkElement>("SettingsPanel").Visibility == Visibility.Visible; }
             set
             {
+                EndSettingsPageMorph();
                 Control<FrameworkElement>("SettingsPanel").Visibility = value ? Visibility.Visible : Visibility.Collapsed;
                 Control<FrameworkElement>("MainPanel").Visibility = value ? Visibility.Collapsed : Visibility.Visible;
                 Control<FrameworkElement>("GroupPanel").Visibility = Visibility.Collapsed;
                 if (value) Control<FrameworkElement>("ReminderPanel").Visibility = Visibility.Collapsed;
-                if (value) { RefreshSettings(true); AnimateIn(Control<FrameworkElement>("SettingsPanel")); Control<Button>("SettingsBack").Focus(); }
-                else { CloseSettingsCategory(false); AnimateIn(Control<FrameworkElement>("MainPanel")); }
+                if (value) { RefreshSettings(true); AnimateIn(Control<FrameworkElement>("SettingsPanel"), page: true); Control<Button>("SettingsBack").Focus(); }
+                else { CloseSettingsCategory(false); AnimateIn(Control<FrameworkElement>("MainPanel"), page: true); }
             }
         }
-        private void CloseSettings() { SettingsOpen = false; Input.Focus(); }
+        private void CloseSettings()
+        {
+            if (TrySettingsPageMorph(false)) return;
+            SettingsOpen = false; Input.Focus();
+        }
         public bool EditOpen { get { return Control<FrameworkElement>("EditPanel").Visibility == Visibility.Visible; } }
         internal void OpenEdit(TodoItem item)
         {
             if (item == null || item.Deleted) return;
+            EndSettingsPageMorph();
             editingItem = item;
             editInput.Text = item.Text;
             Control<FrameworkElement>("MainPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("SettingsPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("ReminderPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("EditPanel").Visibility = Visibility.Visible;
-            AnimateIn(Control<FrameworkElement>("EditPanel"));
+            AnimateIn(Control<FrameworkElement>("EditPanel"), page: true);
             UpdateContentScale();
             Window.Dispatcher.BeginInvoke(new Action(delegate { editInput.Focus(); editInput.SelectAll(); }));
         }
@@ -1972,7 +2267,7 @@ namespace DesktopTodo
             closingEdit = true;
             Control<FrameworkElement>("EditPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("MainPanel").Visibility = Visibility.Visible;
-            AnimateIn(Control<FrameworkElement>("MainPanel"));
+            AnimateIn(Control<FrameworkElement>("MainPanel"), page: true);
             editingItem = null; Input.Focus(); UpdateContentScale();
             closingEdit = false; suppressEditLostFocus = false;
         }
@@ -2016,7 +2311,7 @@ namespace DesktopTodo
                 if (!lanName.IsKeyboardFocusWithin) lanName.Text = State.LanDisplayName;
                 Control<TextBox>("LanAccessCodeInput").Text = State.LanAccessCode;
                 Control<TextBlock>("LanStatus").Text = State.LanSharingEnabled ? L("已开启；首次启用时请允许 Windows 专用网络访问", "Enabled; allow private network access if Windows asks") : L("共享默认关闭，待办仍只保存在本机", "Sharing is off; tasks remain local");
-                Control<TextBlock>("SettingsStatus").Text = State.LanSharingEnabled ? L("设置自动保存 · 已开启局域网共享", "Settings save automatically · LAN sharing enabled") : L("设置自动保存 · 数据只在本机", "Settings save automatically · local data only");
+                Control<TextBlock>("SettingsStatus").Text = SettingsFooterText;
                 foreach (ThemePalette palette in ThemeCatalog.All)
                     Control<RadioButton>("Theme" + Char.ToUpperInvariant(palette.Id[0]) + palette.Id.Substring(1)).IsChecked = State.ThemeId == palette.Id;
                 if (refreshExternal || !startupKnown)
@@ -2029,6 +2324,7 @@ namespace DesktopTodo
                 if (refreshExternal) secondaryMonitorCache = null;
                 RefreshSecondarySettings();
                 RefreshProductivitySettings();
+                Control<CheckBox>("FrostedGlassToggle").IsChecked = State.FrostedGlass;
             }
             finally { suppressSettingsEvents = false; }
         }
@@ -2098,9 +2394,7 @@ namespace DesktopTodo
             if (seconds == 0)
             {
                 statusTimer.Stop(); statusMessage = null;
-                Control<TextBlock>("SettingsStatus").Text = State.LanSharingEnabled ?
-                    L("设置自动保存 · 已开启局域网共享", "Settings save automatically · LAN sharing enabled") :
-                    L("设置自动保存 · 数据只在本机", "Settings save automatically · local data only");
+                Control<TextBlock>("SettingsStatus").Text = SettingsFooterText;
                 return;
             }
             Control<TextBlock>("SettingsStatus").Text = statusMessage + " · " + seconds + "s";
@@ -2132,7 +2426,8 @@ namespace DesktopTodo
                 surface.VerticalAlignment = VerticalAlignment.Center;
                 surface.MaxWidth = 330; surface.MinWidth = 270; surface.MaxHeight = 440;
                 surface.Margin = new Thickness(14); surface.Padding = new Thickness(20);
-                surface.BorderThickness = new Thickness(1); surface.CornerRadius = new CornerRadius(16);
+                surface.BorderThickness = new Thickness(1);
+                surface.CornerRadius = new CornerRadius(16);
             }
         }
         internal void ShowConfirmation(string title, string body, string acceptLabel, Action action)
@@ -2180,6 +2475,7 @@ namespace DesktopTodo
         { noticeExpiresAtUtc = noticeExpiresAtUtc.AddSeconds(-seconds); UpdateNoticeCountdown(); }
         internal void CloseOverlay()
         {
+            CancelUpdateDownload();
             if (editingGroup != null) SaveGroupNameDraft(); editingGroup = null;
             if (groupNameTimer != null) groupNameTimer.Stop();
             Control<FrameworkElement>("GroupNameOverlay").Visibility = Visibility.Collapsed;
@@ -2198,7 +2494,7 @@ namespace DesktopTodo
             Control<FrameworkElement>("ConfirmOverlay").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("PositionOverlay").Visibility = Visibility.Visible;
             Control<FrameworkElement>("OverlayLayer").Visibility = Visibility.Visible;
-            AnimateIn(Control<FrameworkElement>("PositionOverlay"));
+            AnimateIn(Control<FrameworkElement>("PositionOverlay"), page: true);
             Control<Button>("PositionCloseButton").Focus();
         }
         private void SelectPositionOptions(string corner, int scale)
@@ -2265,7 +2561,7 @@ namespace DesktopTodo
             int x = corner == "TopLeft" || corner == "BottomLeft" ? work.Left + margin : work.Right - width - margin;
             int y = corner == "TopLeft" || corner == "TopRight" ? work.Top + margin : work.Bottom - height - margin;
             x = Math.Max(work.Left, Math.Min(work.Right - width, x)); y = Math.Max(work.Top, Math.Min(work.Bottom - height, y));
-            Desktop.Move(x, y, width, height); RememberGeometry(); NotifyChanged();
+            Desktop.Move(x, y, width, height); RememberGeometry(true, true); NotifyChanged();
         }
         internal void RefreshImportedState()
         {
@@ -2382,7 +2678,7 @@ namespace DesktopTodo
             Control<FrameworkElement>("SettingsPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("EditPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("ReminderPanel").Visibility = Visibility.Visible;
-            AnimateIn(Control<FrameworkElement>("ReminderPanel"));
+            AnimateIn(Control<FrameworkElement>("ReminderPanel"), page: true);
             RefreshItemReminderVisibility();
         }
         private void RefreshItemReminderVisibility()
@@ -2414,7 +2710,7 @@ namespace DesktopTodo
         {
             Control<FrameworkElement>("ReminderPanel").Visibility = Visibility.Collapsed;
             Control<FrameworkElement>("MainPanel").Visibility = Visibility.Visible;
-            AnimateIn(Control<FrameworkElement>("MainPanel"));
+            AnimateIn(Control<FrameworkElement>("MainPanel"), page: true);
             reminderEditingItem = null; Input.Focus();
         }
         internal void SaveItemReminder()

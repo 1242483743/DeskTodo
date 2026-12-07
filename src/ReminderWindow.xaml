@@ -2,7 +2,7 @@
         xmlns:local="clr-namespace:DesktopTodo;assembly=DeskTodo"
         x:Name="ReminderRoot" Title="DeskTodo 提醒" Width="420" SizeToContent="Height" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" ShowInTaskbar="False" Topmost="True" WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" FontSize="12.5" TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
+        FontSize="12.5" TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
   <Window.Resources>
     <Style x:Key="{x:Static SystemParameters.FocusVisualStyleKey}"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter></Style>
     <SolidColorBrush x:Key="CardBrush" Color="#FCFCFA"/><SolidColorBrush x:Key="TextBrush" Color="#263D35"/>

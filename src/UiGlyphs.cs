@@ -21,6 +21,7 @@ namespace DesktopTodo
     }
     internal static class UiGlyphs
     {
+        internal static int TextInkMeasurements;
         private static readonly DependencyProperty InkAlignedProperty = DependencyProperty.RegisterAttached(
             "InkAligned", typeof(bool), typeof(UiGlyphs), new PropertyMetadata(false));
         private static readonly DependencyPropertyDescriptor TextDescriptor = DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
@@ -38,13 +39,20 @@ namespace DesktopTodo
         { return Icon(TrashData); }
         internal static FrameworkElement Close()
         { return Icon("M 3,3 L 13,13 M 13,3 L 3,13"); }
+        internal static FrameworkElement Minimize()
+        { return Icon("M 3.5,8 H 12.5"); }
+        internal static FrameworkElement Maximize(bool maximized)
+        { return Icon(maximized ? "M 5.5,5.5 H 12.5 V 12.5 H 5.5 Z M 3.5,10.5 V 3.5 H 10.5" : "M 3.5,3.5 H 12.5 V 12.5 H 3.5 Z"); }
+        internal static FrameworkElement VerticalDots()
+        { return Icon("M 8,4 v .1 M 8,8 v .1 M 8,12 v .1", 1.7); }
         // The stroke bounds, not the font's line box, are centred at (8, 8).
-        internal const string ChevronRight = "M 5.5,3 L 10.5,8 L 5.5,13";
-        internal const string ChevronDown = "M 3,5.5 L 8,10.5 L 13,5.5";
+        internal const string ChevronRight = "M 6.25,4.5 L 9.75,8 L 6.25,11.5";
+        internal const string ChevronDown = "M 4.5,6.25 L 8,9.75 L 11.5,6.25";
         internal static FrameworkElement Chevron(bool collapsed)
-        { return Icon(collapsed ? ChevronRight : ChevronDown); }
+        { return Icon(collapsed ? ChevronRight : ChevronDown, 1.15); }
         internal static Rect TextInk(TextBlock label)
         {
+            TextInkMeasurements++;
             FormattedText formatted = new FormattedText(label.Text ?? "", CultureInfo.CurrentUICulture, label.FlowDirection,
                 new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch), label.FontSize,
                 label.Foreground, VisualTreeHelper.GetDpi(label).PixelsPerDip);
@@ -75,7 +83,7 @@ namespace DesktopTodo
             System.EventHandler changed = delegate { update(); };
             label.Loaded += delegate {
                 if (!observing) { TextDescriptor.AddValueChanged(label, changed); observing = true; }
-                lastSignature = null; update();
+                update();
             };
             label.Unloaded += delegate {
                 if (observing) { TextDescriptor.RemoveValueChanged(label, changed); observing = false; }
@@ -83,11 +91,11 @@ namespace DesktopTodo
             label.SizeChanged += delegate { update(); };
             if (label.IsLoaded) { TextDescriptor.AddValueChanged(label, changed); observing = true; update(); }
         }
-        private static FrameworkElement Icon(string data)
+        private static FrameworkElement Icon(string data, double stroke = Stroke)
         {
             Grid glyph = new Grid { Width = 16, Height = 16, IsHitTestVisible = false, UseLayoutRounding = false, SnapsToDevicePixels = false };
             Path path = new Path { Data = Geometry.Parse(data), Width = 16, Height = 16, Stretch = Stretch.None,
-                StrokeThickness = Stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
+                StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
             path.SetBinding(Path.StrokeProperty, new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Control), 1) });
             glyph.Children.Add(path); return glyph;
         }

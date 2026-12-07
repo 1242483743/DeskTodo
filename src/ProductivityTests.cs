@@ -46,11 +46,21 @@ namespace DesktopTodo
                 view.Window.Width = 320; view.Window.Height = 360; AdvanceFrames(230);
                 FrameworkElement dock = view.Control<FrameworkElement>("CompletedDock");
                 Render(view, Path.Combine(directory, "v147-search-min.png"));
-                Check(dock.Visibility == Visibility.Collapsed && view.Control<Border>("AddBar").Visibility == Visibility.Collapsed &&
+                Check(dock.Visibility == Visibility.Collapsed && view.Control<FrameworkElement>("AddEntry").Visibility != Visibility.Visible &&
                     view.Control<StackPanel>("PendingList").Children.OfType<Grid>().Any(r => r.Tag == done),
                     "最小窗口搜索使用统一可滚动结果区，已完成匹配不会因高度不足被隐藏");
                 ScrollViewer results = view.Control<ScrollViewer>("PendingScroll"); results.ScrollToEnd(); Pump();
                 Grid doneResult = view.Control<StackPanel>("PendingList").Children.OfType<Grid>().Single(r => r.Tag == done);
+                PendingGroupPanel searchList = view.Control<PendingGroupPanel>("PendingList");
+                Check(searchList.GroupCardBounds.Count == 1 &&
+                    searchList.GroupCardBounds[0].Bottom < VisualTreeHelper.GetOffset(doneResult).Y,
+                    "紧凑搜索的分组卡片包住未完成命中项，已完成结果独立显示");
+                CheckBox doneCheck = doneResult.Children.OfType<CheckBox>().Single();
+                var doneCircle = doneCheck.Template.FindName("Box", doneCheck) as System.Windows.Shapes.Ellipse;
+                var doneTick = doneCheck.Template.FindName("Tick", doneCheck) as System.Windows.Shapes.Path;
+                Check(doneCircle != null && doneTick != null && doneTick.Visibility == Visibility.Visible &&
+                    ReferenceEquals(doneCircle.Fill, view.Window.Resources["AccentBrush"]),
+                    "已完成事项使用主题色实心圆和勾号，包括紧凑搜索视图");
                 Rect resultBounds = doneResult.TransformToAncestor(results).TransformBounds(new Rect(doneResult.RenderSize));
                 Check(resultBounds.Top >= -1 && resultBounds.Bottom <= results.ActualHeight + 1,
                     "最小卡片实际滚动到底后，已完成搜索结果整行完整进入视口");
@@ -119,10 +129,10 @@ namespace DesktopTodo
                 try { using (MemoryStream input = new MemoryStream(Encoding.UTF8.GetBytes("{\"tag_name\":\"v99.0\",\"prerelease\":true}"))) ReleaseInfo.Read(input); }
                 catch (InvalidDataException) { rejectedPreview = true; }
                 Check(rejectedPreview, "正式版更新入口不会引导安装测试版本");
-                Check(ReleaseInfo.FromLatestUri(new Uri("https://github.com/1242483743/DeskTodo/releases/tag/v1.47")).Version == new Version(1, 47, 0, 0),
+                Check(ReleaseInfo.FromLatestUri(new Uri("https://gitee.com/mmmmatt/desk-todo/releases/tag/v1.47")).Version == new Version(1, 47, 0, 0),
                     "API 限流时可从官方 latest 发布页重定向读取正式版本");
                 bool rejectedRedirect = false;
-                try { ReleaseInfo.FromLatestUri(new Uri("https://github.com.evil.example/1242483743/DeskTodo/releases/tag/v1.47")); }
+                try { ReleaseInfo.FromLatestUri(new Uri("https://gitee.com.evil.example/mmmmatt/desk-todo/releases/tag/v1.47")); }
                 catch (InvalidDataException) { rejectedRedirect = true; }
                 Check(rejectedRedirect, "更新限流回退仍严格限制官方仓库和 HTTPS 地址");
 

@@ -8,6 +8,7 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -96,6 +97,8 @@ namespace DesktopTodo
         [DataMember] public bool Success;
         [DataMember] public string Error;
         [DataMember] public LanSnapshot Snapshot;
+        [DataMember(EmitDefaultValue = false)] public bool SupportsWatch;
+        [DataMember(EmitDefaultValue = false)] public long Revision;
         internal static LanResponse Fail(string message) { return new LanResponse { Success = false, Error = message }; }
     }
 
@@ -116,7 +119,7 @@ namespace DesktopTodo
         }
     }
 
-    internal sealed class LanService : IDisposable
+    internal sealed partial class LanService : IDisposable
     {
         internal const int DiscoveryPort = 32741;
         internal const string DiscoveryMessage = "DESKTODO_DISCOVER_V1";
@@ -186,7 +189,7 @@ namespace DesktopTodo
             }
         }
 
-        private void Handle(TcpClient client)
+        private async void Handle(TcpClient client)
         {
             using (client)
             {
@@ -203,7 +206,8 @@ namespace DesktopTodo
                         string line = reader.ReadLine();
                         if (String.IsNullOrEmpty(line) || line.Length > 1024 * 1024) { writer.WriteLine(LanJson.Write(LanResponse.Fail("请求无效。"))); return; }
                         LanRequest request = LanJson.Read<LanRequest>(line);
-                        LanResponse response = requestHandler(request) ?? LanResponse.Fail("没有收到响应。");
+                        LanResponse response = request != null && String.Equals(request.Operation, "watch", StringComparison.OrdinalIgnoreCase)
+                            ? await Watch(request).ConfigureAwait(false) : requestHandler(request) ?? LanResponse.Fail("没有收到响应。");
                         writer.WriteLine(LanJson.Write(response));
                     }
                 }
@@ -220,7 +224,7 @@ namespace DesktopTodo
             return LanRouting.Discover(Math.Max(1600, waitMilliseconds), routes, DiscoveryPort);
         }
 
-        internal static LanResponse Send(LanPeer peer, LanRequest request)
+        internal static LanResponse Send(LanPeer peer, LanRequest request, CancellationToken cancellation = default(CancellationToken))
         {
             if (peer == null) return LanResponse.Fail("请先选择一位用户。");
             try
@@ -229,6 +233,7 @@ namespace DesktopTodo
                 if (!IPAddress.TryParse(peer.Address, out destination)) return LanResponse.Fail("用户地址无效，请重新扫描。");
                 LanRoute route = LanRouting.FindRoute(destination, LanRouting.GetRoutes(), peer.LocalAddress);
                 using (TcpClient client = route == null ? new TcpClient() : new TcpClient(new IPEndPoint(route.LocalAddress, 0)))
+                using (CancellationTokenRegistration registration = cancellation.Register(delegate { client.Close(); }))
                 {
                     if (route != null) LanRouting.PinInterface(client.Client, route.InterfaceIndex);
                     IAsyncResult connecting = client.BeginConnect(peer.Address, peer.Port, null, null);
@@ -237,7 +242,7 @@ namespace DesktopTodo
                         if (!connecting.AsyncWaitHandle.WaitOne(2500)) return LanResponse.Fail("连接超时。请确认对方开启共享；若启用 TUN 严格路由，请在代理中允许局域网直连。");
                         client.EndConnect(connecting);
                     }
-                    client.ReceiveTimeout = 3500; client.SendTimeout = 3500;
+                    client.ReceiveTimeout = request.Operation == "watch" ? WatchHeartbeatMilliseconds + 7000 : 3500; client.SendTimeout = 3500;
                     using (NetworkStream network = client.GetStream())
                     using (StreamReader reader = new StreamReader(network, Encoding.UTF8, false, 4096, true))
                     using (StreamWriter writer = new StreamWriter(network, new UTF8Encoding(false), 4096, true) { AutoFlush = true })
@@ -258,6 +263,7 @@ namespace DesktopTodo
         {
             if (disposed) return;
             disposed = true;
+            PublishChange();
             try { udp.Close(); } catch { }
             try { tcp.Stop(); } catch { }
         }
@@ -346,7 +352,6 @@ namespace DesktopTodo
                 "<Style TargetType='ScrollBar'><Setter Property='Width' Value='6'/><Setter Property='MinWidth' Value='0'/><Setter Property='Opacity' Value='.65'/><Setter Property='Focusable' Value='False'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'><Track x:Name='PART_Track' IsDirectionReversed='True' Orientation='Vertical'><Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton><Track.Thumb><Thumb MinHeight='24' Focusable='False'><Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='{StaticResource AdminMuted}' CornerRadius='3'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton></Track></ControlTemplate></Setter.Value></Setter><Style.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter Property='Opacity' Value='1'/></Trigger></Style.Triggers></Style>" +
                 "<Style x:Key='AdminButton' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='Surface' Background='{TemplateBinding Background}' CornerRadius='9' Padding='{TemplateBinding Padding}'><local:InkContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Surface' Property='Opacity' Value='.86'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='Surface' Property='Opacity' Value='.68'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>" +
                 "<Style x:Key='AdminInput' TargetType='TextBox'><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='BorderThickness' Value='1'/><Setter Property='VerticalContentAlignment' Value='Center'/><Setter Property='HorizontalScrollBarVisibility' Value='Hidden'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'><Grid UseLayoutRounding='False' SnapsToDevicePixels='False'><Border Background='{TemplateBinding Background}' CornerRadius='9'/><ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' ClipToBounds='True'/><local:InputOutline x:Name='Surface' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1.5' Margin='1' CornerRadius='9' UseLayoutRounding='False' SnapsToDevicePixels='False' IsHitTestVisible='False'/></Grid><ControlTemplate.Triggers><Trigger Property='AcceptsReturn' Value='True'><Setter TargetName='PART_ContentHost' Property='VerticalAlignment' Value='Stretch'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Surface' Property='BorderBrush' Value='{StaticResource AdminAccent}'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>" +
-                "<Style x:Key='AdminSwitch' TargetType='CheckBox'><Setter Property='Foreground' Value='{StaticResource AdminText}'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='MinHeight' Value='40'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><local:InkContentPresenter VerticalAlignment='Center' Margin='0,0,12,0'/><Grid Grid.Column='1' Width='36' Height='20' VerticalAlignment='Center' SnapsToDevicePixels='False'><Border Background='{StaticResource AdminLine}' CornerRadius='10'/><Border x:Name='ActiveTrack' Background='{StaticResource AdminAccent}' CornerRadius='10' Opacity='0'/><Ellipse x:Name='Knob' Width='16' Height='16' Fill='{StaticResource AdminCard}' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='2'><Ellipse.RenderTransform><TranslateTransform/></Ellipse.RenderTransform></Ellipse></Grid></Grid><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='Knob' Property='Fill' Value='{StaticResource AdminAccentText}'/><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='Knob' Storyboard.TargetProperty='(UIElement.RenderTransform).(TranslateTransform.X)' To='16' Duration='0:0:0.18'/><DoubleAnimation Storyboard.TargetName='ActiveTrack' Storyboard.TargetProperty='Opacity' To='1' Duration='0:0:0.18'/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='Knob' Storyboard.TargetProperty='(UIElement.RenderTransform).(TranslateTransform.X)' To='0' Duration='0:0:0.18'/><DoubleAnimation Storyboard.TargetName='ActiveTrack' Storyboard.TargetProperty='Opacity' To='0' Duration='0:0:0.18'/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.5'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>" +
                 "<Style x:Key='AdminListItem' TargetType='ListBoxItem'><Setter Property='Padding' Value='9,7'/><Setter Property='Margin' Value='0,0,0,3'/><Setter Property='Foreground' Value='{StaticResource AdminText}'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'><Border x:Name='Choice' Background='Transparent' CornerRadius='7' Padding='{TemplateBinding Padding}'><local:InkContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Choice' Property='Background' Value='{StaticResource AdminCard}'/></Trigger><Trigger Property='IsSelected' Value='True'><Setter TargetName='Choice' Property='Background' Value='{StaticResource AdminAccent}'/><Setter Property='Foreground' Value='{StaticResource AdminAccentText}'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>" +
                 "<Style x:Key='AdminList' TargetType='ListBox'><Setter Property='ItemContainerStyle' Value='{StaticResource AdminListItem}'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBox'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='11' Padding='{TemplateBinding Padding}'><ScrollViewer VerticalScrollBarVisibility='Auto'><ItemsPresenter/></ScrollViewer></Border></ControlTemplate></Setter.Value></Setter></Style>" +
                 "<Style x:Key='AdminCheck' TargetType='CheckBox'><Setter Property='Foreground' Value='{StaticResource AdminText}'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><Border x:Name='Box' Width='18' Height='18' CornerRadius='5' BorderBrush='{StaticResource AdminMuted}' BorderThickness='1.5' Background='{StaticResource AdminCard}' VerticalAlignment='Center'><Path x:Name='Tick' Data='M 0,4 L 3,7 L 10,0' Width='12' Height='9' Stretch='Uniform' HorizontalAlignment='Center' VerticalAlignment='Center' Stroke='{StaticResource AdminAccentText}' StrokeThickness='2' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' Visibility='Collapsed'/></Border><local:InkContentPresenter Grid.Column='1' Margin='8,0,0,0' VerticalAlignment='Center'/></Grid><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='Box' Property='Background' Value='{StaticResource AdminAccent}'/><Setter TargetName='Box' Property='BorderBrush' Value='{StaticResource AdminAccent}'/><Setter TargetName='Tick' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Box' Property='BorderBrush' Value='{StaticResource AdminAccent}'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>" +

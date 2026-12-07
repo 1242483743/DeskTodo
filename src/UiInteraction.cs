@@ -30,6 +30,21 @@ namespace DesktopTodo
 
     internal static class UiInteraction
     {
+        internal static void BindDropdownMenu(Button owner, ContextMenu menu)
+        {
+            owner.ContextMenu = menu;
+            // The popup dismisses on mouse-down outside its capture. Keep the
+            // owner out of that press's hit test until input dispatch finishes,
+            // so the same press cannot become a fresh Button.Click and reopen it.
+            menu.Opened += delegate { owner.IsHitTestVisible = false; };
+            menu.Closed += delegate
+            {
+                owner.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    if (owner.ContextMenu == menu && !menu.IsOpen) owner.IsHitTestVisible = true;
+                }));
+            };
+        }
         private static bool hintsDisabled;
         internal static void DisableHoverHints(FrameworkElement root)
         {
@@ -487,18 +502,19 @@ namespace DesktopTodo
                 foreach (FrameworkElement element in sourceBlock) from.Children.Remove(element);
                 for (int i = 0; i < sourceBlock.Count; i++) slot.Panel.Children.Insert(Math.Min(at + i, slot.Panel.Children.Count), sourceBlock[i]);
                 root.UpdateLayout();
+                TimeSpan duration = TimeSpan.FromMilliseconds(source.Group ? 170 : 120);
                 foreach (KeyValuePair<FrameworkElement, double> pair in positions)
                 {
                     FrameworkElement element = pair.Key;
                     double displacement = pair.Value - VisualTreeHelper.GetOffset(element).Y - element.RenderTransform.Value.OffsetY;
-                    if (Math.Abs(displacement) < .1 || !SystemParameters.ClientAreaAnimation) continue;
+                    if (Math.Abs(displacement) < .1 || !MotionPreference.GetEnabled(root)) continue;
                     Transform original; if (!originals.TryGetValue(element, out original)) { original = element.RenderTransform; originals[element] = original; }
-                    TranslateTransform offset = new TranslateTransform(0, displacement); offsets[element] = offset;
+                    TranslateTransform offset = new TranslateTransform(); offsets[element] = offset;
                     element.RenderTransform = new TransformGroup { Children = { original, offset } };
                     // Keep moving labels as native glyphs; caching a row into a
-                    // texture made its text change sharpness for the 170ms move.
-                    offset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(displacement, 0, TimeSpan.FromMilliseconds(170))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                    // texture made its text change sharpness during reordering.
+                    offset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(displacement, 0, duration)
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
                 }
                 ReadBounds(); ShowMarker();
             }
@@ -622,15 +638,19 @@ namespace DesktopTodo
                 RenderTransform = offset, TextWrapping = TextWrapping.NoWrap };
             Child = label;
             Loaded += delegate { Restart(); }; SizeChanged += delegate { Restart(); };
+            IsVisibleChanged += delegate { Restart(); };
             Unloaded += delegate { offset.BeginAnimation(TranslateTransform.XProperty, null); };
         }
         private void UpdateText() { if (label == null) return; label.Text = Text ?? ""; ToolTip = label.Text; Restart(); }
+        internal void RefreshMotion() { if (label != null) Restart(); }
         private void Restart()
         {
             offset.BeginAnimation(TranslateTransform.XProperty, null); offset.X = 0;
+            // Hidden windows/pages must not keep an infinite animation clock alive.
+            if (!IsLoaded || !IsVisible || !MotionPreference.GetEnabled(this)) return;
             label.Measure(new Size(Double.PositiveInfinity, Double.PositiveInfinity));
             double overflow = label.DesiredSize.Width - ActualWidth;
-            if (!IsLoaded || ActualWidth <= 0 || overflow <= 1 || !SystemParameters.ClientAreaAnimation) return;
+            if (ActualWidth <= 0 || overflow <= 1) return;
             double travel = Math.Max(1.2, overflow / 26);
             DoubleAnimationUsingKeyFrames motion = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
             motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));

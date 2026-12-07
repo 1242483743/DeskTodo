@@ -11,7 +11,19 @@
     <OutputPath>bin\$(Configuration)\</OutputPath><Optimize>true</Optimize><WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="UiInteraction.cs"/><Compile Include="GlobalHotkeys.cs"/><Compile Include="LanRouting.cs"/><Compile Include="LanRoutingTests50.cs"/>
+    <Compile Include="UpdateDownload.cs"/><Compile Include="DisplayLayout.cs"/><Compile Include="DisplayLayoutTests.cs"/>
+    <Compile Include="ThemeAppearance.cs"/><Compile Include="WallpaperBackdrop.cs"/><Compile Include="WallpaperTiles.cs"/><Compile Include="WindowIcon.cs"/>
+    <Compile Include="UiTypography.cs"/><Compile Include="TypographyTests.cs"/>
+    <Compile Include="ButtonPressFeedback.cs"/><Compile Include="SettingsMorph.cs"/><Compile Include="SettingsPageMorph.cs"/><Compile Include="SettingsDetailMotion.cs"/>
+    <Compile Include="SettingsMorphChecks.cs"/><Compile Include="RenderingRegressionChecks.cs"/><Compile Include="SectionReveal.cs"/><Compile Include="CompletedReveal.cs"/>
+    <Compile Include="ViewportRows.cs"/><Compile Include="PendingGroupPanel.cs"/><Compile Include="LanChanges.cs"/><Compile Include="LanAdminChanges.cs"/>
+    <Compile Include="EfficiencyTests52.cs"/>
+    <Compile Include="StabilityTests52.cs"/>
+    <Compile Include="CrossAppCards.cs"/><Compile Include="CompanionMove.cs"/><Compile Include="MoveSnap.cs"/><Compile Include="SnapAxis.cs"/>
+    <Compile Include="SnapAlignmentTests53.cs"/>
+    <Compile Include="CompanionResize.cs"/>
+    <Compile Include="ResizeAlignmentTests54.cs"/>
+    <Compile Include="UiInteraction.cs"/><Compile Include="GlobalHotkeys.cs"/><Compile Include="LanRouting.cs"/><Compile Include="LanRoutingTests50.cs"/><Compile Include="MotionPreference.cs"/><Compile Include="AnimationTests51.cs"/>
     <Reference Include="System"/><Reference Include="System.Core"/><Reference Include="System.Drawing"/>
     <Reference Include="System.Windows.Forms"/><Reference Include="System.Runtime.Serialization"/><Reference Include="System.Security"/>
     <Reference Include="System.Xml"/><Reference Include="System.Xaml"/><Reference Include="WindowsBase"/>
@@ -22,6 +34,7 @@
     <Compile Include="MiniBubble.cs"/><Compile Include="Productivity.cs"/><Compile Include="ProductivityTests.cs"/><Compile Include="FixTests48.cs"/><Compile Include="ImprovementTests49.cs"/><Compile Include="UpdateChecker.cs"/>
     <Compile Include="SoftCardShadow.cs"/><Compile Include="GestureWindowClip.cs"/>
     <Compile Include="TodoWindow.cs"/><Compile Include="TaskDragAdorner.cs"/><Compile Include="GesturePreview.cs"/><Compile Include="UiAssets.cs"/><Compile Include="UiGlyphs.cs"/><Compile Include="TrayMenu.cs"/><Compile Include="Themes.cs"/><Compile Include="ReminderPopup.cs"/><Compile Include="LanSync.cs"/><Compile Include="LanAdminWindow.cs"/><Compile Include="LanAdminPreferences.cs"/><Compile Include="Program.cs"/><Compile Include="Tests.cs"/><Compile Include="AssemblyInfo.cs"/>
+    <EmbeddedResource Include="SharedControlStyles.xaml"><LogicalName>DesktopTodo.SharedControlStyles.xaml</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="MainWindow.xaml"><LogicalName>DesktopTodo.MainWindow.xaml</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="ReminderWindow.xaml"><LogicalName>DesktopTodo.ReminderWindow.xaml</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="..\图标\待办软件内图标.png"><LogicalName>DesktopTodo.InternalIcon.png</LogicalName></EmbeddedResource>

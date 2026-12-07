@@ -29,13 +29,19 @@ namespace DesktopTodo
             try
             {
                 Application app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                CheckTypography(directory);
                 CheckLanRouting50();
+                SnapAlignmentTests53.Run(Check);
+                ResizeAlignmentTests54.Run(Check);
+                CheckEfficiency52(app, fixture, directory);
+                CheckAnimations51(fixture, directory);
                 CheckImprovements49(app, fixture, directory);
                 CheckFixes48(app, fixture, directory);
                 CheckProductivity47(fixture, directory);
                 CheckSettingsResponsiveness46(app, fixture, directory);
                 CheckMixedDpi45(directory);
                 CheckWindowMove44(directory);
+                CheckDisplayLayouts58(Check);
                 CheckAppearance42(directory);
                 CheckInkAlignment43(directory);
                 using (System.Drawing.Icon shellIcon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location))
@@ -237,11 +243,11 @@ namespace DesktopTodo
                     StartOnSecondaryOnly = true, SecondaryDeviceName = "DISPLAY2", SecondaryPositionSet = true,
                     SecondaryOffsetX = 44, SecondaryOffsetY = 55, SecondaryWidth = 500, SecondaryHeight = 700 };
                 importTarget.Add("导入前");
-                AppState importSource = new AppState { Title = "导入清单", ThemeId = "coral", DarkMode = true, HideItemTimes = true, ShowItemDates = true,
+                AppState importSource = new AppState { Title = "导入清单", ThemeId = "coral", DarkMode = true, FrostedGlass = true, HideItemTimes = true, ShowItemDates = true,
                     ShowMinimizeButton = true, ShowCloseButton = true, DefaultCorner = "TopRight", DefaultScalePercent = 150 };
                 importSource.Add("导入后的事项"); Controller.ApplyImportedState(importTarget, importSource);
                 Check(importTarget.Items.Count == 1 && importTarget.Items[0].Text == "导入后的事项" && importTarget.Title == "导入清单" && importTarget.ThemeId == "coral" &&
-                    importTarget.HideItemTimes && importTarget.ShowItemDates && importTarget.ShowMinimizeButton && importTarget.ShowCloseButton &&
+                    importTarget.FrostedGlass && importTarget.HideItemTimes && importTarget.ShowItemDates && importTarget.ShowMinimizeButton && importTarget.ShowCloseButton &&
                     importTarget.DefaultCorner == "TopRight" && importTarget.DefaultScalePercent == 150 &&
                     importTarget.X == -500 && importTarget.Y == 20 && importTarget.Width == 500 && importTarget.Height == 700 && importTarget.DesktopMode &&
                     importTarget.StartOnSecondaryOnly && importTarget.SecondaryDeviceName == "DISPLAY2" && importTarget.SecondaryOffsetX == 44,
@@ -261,9 +267,9 @@ namespace DesktopTodo
                 AppState viewState = new AppState { DesktopMode = false, Locked = false, Language = "zh-CN" };
                 TodoWindow view = new TodoWindow(viewState);
                 view.Changed = delegate { store.Save(viewState); view.IsSaved = true; };
-                Check(ReferenceEquals(view.Control<Image>("HeaderIcon").Source, UiAssets.InternalIcon) && view.Window.Icon == null &&
-                    UiAssets.InternalIcon.PixelWidth < 1254 && UiAssets.InternalIcon.PixelHeight < 1254,
-                    "新 PNG 裁去透明留白后只加载到主界面内部，不替换窗口、程序或托盘图标");
+                var headerIcon = view.Control<Image>("HeaderIcon").Source as DrawingImage;
+                Check(headerIcon != null && headerIcon.IsFrozen && ((DrawingGroup)headerIcon.Drawing).Children.Count == 4 &&
+                    view.Window.Icon == null, "主页使用冻结的三步进度矢量图标，Windows 图标独立处理");
                 Check(view.Window.AllowsTransparency && view.Window.Background == Brushes.Transparent, "圆角使用带透明度的抗锯齿绘制，不使用像素窗口区域");
                 Border mainCard = view.Control<Border>("Card");
                 Grid cardContent = view.Control<Grid>("CardContent");
@@ -291,8 +297,7 @@ namespace DesktopTodo
                     "新增事项框支持 Ctrl+Enter 换行、自动折行及受控高度");
                 viewState.LastSavedAt = new DateTime(2026, 9, 23, 6, 7, 0, DateTimeKind.Utc).Ticks;
                 view.IsSaved = true; view.RefreshStatus();
-                string expectedSavedTime = DateTime.Now.ToString("HH:mm");
-                Check(view.Control<TextBlock>("StatusLabel").Text.Contains(expectedSavedTime), "自动保存状态旁显示实时小时和分钟，而不是上次保存时间");
+                Check(view.Control<TextBlock>("StatusLabel").Text == "" && ((FrameworkElement)view.Control<TextBlock>("StatusLabel").Parent).Visibility == Visibility.Collapsed, "保存成功后不常驻自动保存时间和模式提示");
                 Brush unlockedLockColor = lockButton.Foreground;
                 lockButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(viewState.Locked && view.Control<System.Windows.Shapes.Path>("LockShackle").Data.ToString() == Geometry.Parse(UiGlyphs.ClosedShackle).ToString() && lockButton.Background == Brushes.Transparent &&
@@ -429,12 +434,12 @@ namespace DesktopTodo
                 Render(view, Path.Combine(directory, "groups.png"));
                 view.Control<Button>("GroupBack").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 StackPanel ungroupedPending = view.Control<StackPanel>("PendingList");
-                Check(ungroupedPending.Children.OfType<Grid>().Count(grid => grid.Tag == null) == viewState.Groups.Count + 1 &&
+                Check(ungroupedPending.Children.OfType<Grid>().Count(grid => grid.Tag == null) == viewState.Pending.Select(item => item.GroupId ?? "").Distinct().Count() &&
                     ungroupedPending.Children.OfType<Grid>().Count(grid => grid.Tag is TodoItem) == viewState.Pending.Count(),
-                    "启用分组后保留未分组和空分组标题，主页可以直接拖入空分组");
+                    "主页仅显示有未完成事项的分组，空分组仍保留在管理与添加入口");
                 Render(view, Path.Combine(directory, "ungrouped-no-heading.png"));
                 view.Input.Text = "自动进入项目 A"; view.AddFromInput();
-                StackPanel groupedPending = view.Control<StackPanel>("PendingList");
+                PendingGroupPanel groupedPending = view.Control<PendingGroupPanel>("PendingList");
                 Check(viewState.Items.Last().GroupId == viewState.Groups[0].Id &&
                     groupedPending.Children.OfType<Grid>().Count(grid => grid.Tag is TodoItem) == viewState.Pending.Count() &&
                     groupedPending.Children.OfType<Grid>().Count(grid => grid.Tag == null) >= 2 &&
@@ -443,12 +448,36 @@ namespace DesktopTodo
                 StackPanel foldList = view.Control<StackPanel>("PendingList");
                 Grid foldHeading = foldList.Children.OfType<Grid>().First(grid => grid.Tag == null &&
                     grid.Children.OfType<TextBlock>().Any(label => label.Text == "项目 A"));
+                Render(view, Path.Combine(directory, "v162-group-cards.png"));
+                IReadOnlyList<Rect> openCards = groupedPending.GroupCardBounds;
+                Grid groupedTask = groupedPending.Children.OfType<Grid>().Single(grid => grid.Tag == viewState.Items.Last());
+                double taskBottom = VisualTreeHelper.GetOffset(groupedTask).Y + groupedTask.ActualHeight;
+                Check(openCards.Count == 2 && openCards[0].Bottom < openCards[1].Top && openCards[1].Top < VisualTreeHelper.GetOffset(foldHeading).Y &&
+                    openCards[1].Bottom >= taskBottom - 1 &&
+                    VisualTreeHelper.GetDrawing(groupedPending).Children.OfType<GeometryDrawing>().Count(d => d.Geometry is RectangleGeometry) == 2,
+                    "主页每个分组绘制独立圆角边框，同一边框框住标题和最后一条事项");
                 Button foldButton = foldHeading.Children.OfType<Button>().Single();
+                TextBlock groupLabel = foldHeading.Children.OfType<TextBlock>().First();
+                TextBlock taskLabel = groupedTask.Children.OfType<TextBlock>().First();
+                FrameworkElement foldGlyph = (FrameworkElement)foldButton.Content;
+                CheckBox taskCheck = groupedTask.Children.OfType<CheckBox>().Single();
+                var circle = (System.Windows.Shapes.Ellipse)taskCheck.Template.FindName("Box", taskCheck);
+                var tick = (System.Windows.Shapes.Path)taskCheck.Template.FindName("Tick", taskCheck);
+                Point glyphCenter = foldGlyph.TranslatePoint(new Point(foldGlyph.ActualWidth / 2, 0), groupedPending);
+                Point circleCenter = circle.TranslatePoint(new Point(circle.ActualWidth / 2, 0), groupedPending);
+                Check(circle.ActualWidth == 16 && circle.ActualHeight == 16 && tick.Visibility == Visibility.Collapsed &&
+                    Math.Abs(glyphCenter.X - circleCenter.X) < 1 &&
+                    Math.Abs(groupLabel.TranslatePoint(new Point(), groupedPending).X - taskLabel.TranslatePoint(new Point(), groupedPending).X) < 1 &&
+                    (groupedPending.CardOutline.Opacity < 1) == !SystemParameters.HighContrast,
+                    "分组箭头与待办空心圆共用图标轴，组名与待办正文对齐，描边保持轻量");
                 foldButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(viewState.CollapsedGroupIds.Contains(viewState.Groups[0].Id) &&
                     view.Control<StackPanel>("PendingList").Children.OfType<Grid>().Count(grid => grid.Tag is TodoItem) == viewState.Pending.Count() - 1,
                     "分组标题中的折叠按钮只隐藏该组事项，不改变待办数据");
                 Render(view, Path.Combine(directory, "groups-collapsed.png"));
+                Check(groupedPending.GroupCardBounds.Count == 2 &&
+                    groupedPending.GroupCardBounds[1].Height < openCards[1].Height - 20,
+                    "折叠分组后仍绘制标题卡片，边框收起至标题高度");
                 Storage foldStore = new Storage(Path.Combine(fixture, "fold-state")); foldStore.Save(viewState);
                 Check(foldStore.Load().CollapsedGroupIds.Contains(viewState.Groups[0].Id), "分组折叠状态重启后保持");
                 foldHeading = view.Control<StackPanel>("PendingList").Children.OfType<Grid>().First(grid => grid.Tag == null &&
@@ -476,6 +505,8 @@ namespace DesktopTodo
                     view.Control<StackPanel>("PendingList").Children.OfType<Grid>().All(grid => grid.Tag is TodoItem) &&
                     viewState.Groups.Count == 1 && viewState.Items.Any(item => item.GroupId == viewState.Groups[0].Id),
                     "关闭分组功能后隐藏分组入口和标题，但保留已有分组及事项归属");
+                view.Window.UpdateLayout();
+                Check(groupedPending.GroupCardBounds.Count == 0, "关闭分组后平铺清单清除全部卡片底色和边框");
                 TodoItem oldGroupedItem = viewState.Pending.First(item => item.GroupId == viewState.Groups[0].Id);
                 TodoItem oldUngroupedItem = viewState.Pending.First(item => item.GroupId == null);
                 Check(view.CanReorderTaskBeside(oldGroupedItem, oldUngroupedItem),
@@ -560,8 +591,8 @@ namespace DesktopTodo
                     "目录改名后仅迁移失效的 DeskTodo 或旧中文自启路径，不覆盖有效或其他应用命令");
                 view.Window.Width = 360; view.Window.Height = 520;
                 view.Control<Button>("MenuButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(view.SettingsOpen && view.Control<FrameworkElement>("MainPanel").Visibility == Visibility.Collapsed, "设置在卡片内打开，不使用系统菜单");
-                Pump(); System.Threading.Thread.Sleep(230); Pump();
+                Check(PumpUntil(delegate { return view.SettingsOpen && view.Control<FrameworkElement>("MainPanel").Visibility == Visibility.Collapsed; }, 1000),
+                    "设置在卡片内展开，到位后隐藏主页");
                 Check(!view.CategoryDialogOpen && view.Control<ScrollViewer>("SettingsScroll").Content is StackPanel &&
                     ((StackPanel)view.Control<ScrollViewer>("SettingsScroll").Content).Children.Count == 4,
                     "设置首页合并为四个分类入口，外观与主题不再分散");
@@ -599,8 +630,21 @@ namespace DesktopTodo
                     "基础功能在卡片内弹框显示并可滚动");
                 Render(view, Path.Combine(directory, "settings-category-basics.png"));
                 view.OpenSettingsCategory("CustomSectionLabel");
-                Check(((StackPanel)view.SettingsCategoryScroll.Content).Children.Contains(view.Control<ComboBox>("TimeDisplaySelect")),
-                    "外观分类切换后保留合并的时间选项及已设置值");
+                StackPanel appearanceOptions = (StackPanel)view.SettingsCategoryScroll.Content;
+                ComboBox timeDisplay = view.Control<ComboBox>("TimeDisplaySelect");
+                CheckBox reduceMotion = view.Control<CheckBox>("ReduceMotionToggle");
+                StackPanel advancedAppearance = (StackPanel)timeDisplay.Parent;
+                var advancedAppearanceReveal = (SectionReveal)advancedAppearance.Parent;
+                Check(appearanceOptions.Children.Contains(advancedAppearanceReveal) && advancedAppearance.Children.Contains(reduceMotion),
+                    "事项时间与减少动画位于外观的同一个高级设置区");
+                Button advancedAppearanceButton = (Button)appearanceOptions.Children[appearanceOptions.Children.IndexOf(advancedAppearanceReveal) - 1];
+                int timeSelection = timeDisplay.SelectedIndex;
+                advancedAppearanceButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(PumpUntil(delegate { return advancedAppearanceReveal.Visibility == Visibility.Collapsed; }, 800),
+                    "关闭高级设置时隐藏事项时间和减少动画");
+                advancedAppearanceButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(advancedAppearanceReveal.Visibility == Visibility.Visible && timeDisplay.SelectedIndex == timeSelection,
+                    "重新展开高级设置时保留事项时间的选择");
                 view.SettingsCategoryBackdrop.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                     { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
                 Check(!view.CategoryDialogOpen && view.SettingsOpen, "点击设置弹框外部只关闭弹框，仍留在设置首页");
@@ -725,7 +769,7 @@ namespace DesktopTodo
                     "界面透明度紧接在深色外观选项下方");
                 view.Control<CheckBox>("DarkToggle").IsChecked = true;
                 view.Control<CheckBox>("DarkToggle").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(viewState.DarkMode && ((SolidColorBrush)view.Window.Resources["CardBrush"]).Color == (Color)ColorConverter.ConvertFromString(ThemeCatalog.Get("forest").Dark[0]) &&
+                Check(viewState.DarkMode && ((SolidColorBrush)view.Window.Resources["CardBrush"]).Color == (Color)ColorConverter.ConvertFromString(ThemeCatalog.Get(ThemeCatalog.DefaultId).Dark[0]) &&
                     view.Control<FrameworkElement>("WindowOpacityPanel").Visibility == Visibility.Visible, "深浅外观共用始终可见的界面透明度调节");
                 view.Control<Slider>("WindowOpacitySlider").Value = 30;
                 Check(viewState.WindowOpacityPercent == 30 && Math.Abs(view.Control<Border>("Card").Opacity - 0.3) < 0.001 && view.Window.Opacity == 1,
@@ -740,7 +784,7 @@ namespace DesktopTodo
                 view.Control<RadioButton>("ThemeOcean").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(viewState.ThemeId == "ocean" && ((SolidColorBrush)view.Window.Resources["AccentBrush"]).Color == (Color)ColorConverter.ConvertFromString(ThemeCatalog.Get("ocean").Dark[5]) &&
                     ThemeCatalog.All.Length == 7 && ThemeCatalog.All.All(palette => view.Window.FindName("Theme" + Char.ToUpperInvariant(palette.Id[0]) + palette.Id.Substring(1)) != null),
-                    "石墨及六套低饱和主题均提供完整深浅调色板和设置入口");
+                    "七套主题均提供完整深浅调色板和设置入口");
                 UniformGrid themeGrid = view.Control<UniformGrid>("ThemeGrid");
                 view.Window.UpdateLayout();
                 Check(themeGrid.Columns == 3 && themeGrid.Rows == 2 && themeGrid.Children.Count == 6 &&
@@ -829,7 +873,7 @@ namespace DesktopTodo
                     "设置遮罩始终裁剪在抗锯齿圆角内并覆盖边线，不出现直角白边");
                 view.CloseOverlay();
                 view.Control<Button>("SettingsBack").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(!view.SettingsOpen, "设置返回待办");
+                Check(PumpUntil(delegate { return !view.SettingsOpen; }, 1000), "设置收回后返回待办");
                 view.Window.Width = 360; view.Window.Height = 520;
                 TodoItem reminded = viewState.Pending.First(), notReminded = viewState.Pending.Skip(1).First();
                 view.OpenItemReminder(reminded);
@@ -888,6 +932,7 @@ namespace DesktopTodo
                 Check(!view.ReminderOpen && reminded.ReminderIntervalMinutes == 0 && reminded.DailyReminderMinutesPlusOne == 0 &&
                     reminded.ReminderSnoozeUntil == 0, "清除提醒同时关闭此事项两种规则和稍后提醒");
                 view.Control<Button>("MenuButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                PumpUntil(delegate { return view.Control<FrameworkElement>("MainPanel").Visibility == Visibility.Collapsed; }, 1000);
                 viewState.Locked = true; view.RefreshStatus(); view.RefreshSettingsForTray();
                 Check(view.Control<TextBox>("TitleSettingInput").IsEnabled && view.Control<Button>("TitleSaveButton").IsEnabled,
                     "锁定位置和大小后，设置中的软件名称仍可编辑");
@@ -901,6 +946,7 @@ namespace DesktopTodo
                 Check(viewState.Title == "我的计划", "设置中的空名称不会覆盖已有名称");
                 viewState.Locked = false; view.RefreshStatus();
                 view.Control<Button>("SettingsBack").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                PumpUntil(delegate { return !view.SettingsOpen; }, 1000);
                 Render(view, Path.Combine(directory, "main-final.png"));
                 view.Window.Show(); Pump(); view.InitializeNative(false, false, IntPtr.Zero); Pump();
                 StackPanel visibleDragPanel = view.Control<StackPanel>("PendingList");
@@ -969,7 +1015,7 @@ namespace DesktopTodo
                 Check(popup.Window.WindowStyle == WindowStyle.None && popup.Window.AllowsTransparency && popup.Window.FindName("ReminderItems") != null,
                     "提醒使用与主体一致的自定义卡片弹窗而非旧式系统框");
                 Check(ReferenceEquals(((Image)popup.Window.FindName("ReminderIcon")).Source, UiAssets.InternalIcon),
-                    "提醒弹框左上角与软件主界面共用新的内部 PNG 图标");
+                    "提醒窗口保留原来的内部 PNG 标志");
                 Check(((TextBlock)popup.Window.FindName("ReminderItems")).Text == reminded.Text, "提醒弹窗只展示触发提醒的那一条事项");
                 Render(popup.Window, Path.Combine(directory, "reminder.png"));
                 Border reminderSurface = (Border)popup.Window.FindName("ReminderItemSurface");
@@ -1004,6 +1050,12 @@ namespace DesktopTodo
                     Check(adminWindow.Window.ShowInTaskbar && adminWindow.Window.MinWidth >= 680 && adminWindow.Window.MinHeight >= 460,
                         "局域网管理员使用可在任务栏找回的独立大窗口，并设置可操作的最小尺寸");
                     Render(adminWindow.Window, Path.Combine(directory, "lan-admin.png"), adminWindow.Window.Height);
+                    var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(adminWindow.Window);
+                    Button[] captionButtons = VisualDescendants<Button>((FrameworkElement)adminWindow.Window.Content)
+                        .Where(System.Windows.Shell.WindowChrome.GetIsHitTestVisibleInChrome).ToArray();
+                    Check(chrome != null && chrome.CaptionHeight >= 36 && captionButtons.Length == 3 &&
+                        captionButtons.All(b => ReferenceEquals(b.Style, view.Window.Resources["IconButton"])),
+                        "局域网标题栏保留拖动区，窗口按钮与主界面共用样式");
                     FrameworkElement adminRoot = (FrameworkElement)adminWindow.Window.Content;
                     adminRoot.Measure(new Size(780, 420)); adminRoot.Arrange(new Rect(0, 0, 780, 420)); adminRoot.UpdateLayout();
                     double connectBottom = adminWindow.ConnectButton.TranslatePoint(new Point(0, adminWindow.ConnectButton.ActualHeight), adminRoot).Y;
@@ -1092,8 +1144,8 @@ namespace DesktopTodo
                 Check(movePreviewStarted && view.MovePreviewActive && movePreview != new WindowInteropHelper(view.Window).Handle &&
                     Native.GetParent(movePreview) == IntPtr.Zero && (moveStyle & Native.WS_CHILD) == 0 &&
                     (moveExStyle & Native.WS_EX_NOACTIVATE) != 0 && (moveExStyle & Native.WS_EX_TRANSPARENT) != 0 &&
-                    view.Control<Border>("Card").Opacity == 0 && grip.Opacity == 0,
-                    "拖动和缩放预览是本进程独立顶层窗口，不在移动中操作 Explorer 子窗口");
+                    GestureWindowClip.PixelsSuppressed(view.Desktop.Handle) && view.Control<Border>("Card").Opacity == 1 && grip.Opacity == 1,
+                    "拖动使用独立顶层窗口，原窗口由原生裁切隐藏并保留实时画面");
                 Check(HwndSource.FromHwnd(movePreview) == null && Native.ClassName(movePreview) == "DesktopTodo.PhysicalGesturePreview",
                     "预览是原生固定像素 HWND，不是会自动缩放的第二个 WPF Window");
                 Native.Rect previewTarget = new Native.Rect { Left = moveRect.Left + 17, Top = moveRect.Top + 13, Right = moveRect.Right + 41, Bottom = moveRect.Bottom + 29 };
@@ -1121,13 +1173,19 @@ namespace DesktopTodo
                 Check(invisibleResizeChrome, "七个边缘缩放热区使用透明模板，四角不再出现白色方块");
                 view.Window.Width = 720; view.Window.Height = 1100; Pump();
                 ScaleTransform largeTransform = view.Control<Grid>("CardContent").LayoutTransform as ScaleTransform;
-                Check(view.ContentScale == 1.8 && largeTransform != null && largeTransform.ScaleX == 1.8 && largeTransform.ScaleY == 1.8,
-                    "大卡片将文字、图标、按钮与间距一起放大到 180%，不只扩大空白区域");
+                // Windows may cap the requested height on high-DPI displays.
+                Thickness largeGutter = view.Control<Border>("Card").Margin;
+                double largeScale = TodoWindow.AdaptiveContentScale(
+                    view.Window.ActualWidth - largeGutter.Left - largeGutter.Right,
+                    view.Window.ActualHeight - largeGutter.Top - largeGutter.Bottom);
+                Check(TodoWindow.AdaptiveContentScale(704, 1084) == 1.8 && largeScale > 1 &&
+                    view.ContentScale == largeScale && largeTransform != null && largeTransform.ScaleX == largeScale && largeTransform.ScaleY == largeScale,
+                    "大卡片按实际可用尺寸等比放大内容，空间足够时达到 180%");
                 Render(view, Path.Combine(directory, "large.png"));
                 Check(view.Control<Border>("ProgressFill").ActualWidth <= view.Control<Border>("ProgressTrack").ActualWidth + 1,
                     "自适应放大后进度条按内容宽度计算，不溢出轨道");
                 view.Control<Button>("MenuButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Pump(); System.Threading.Thread.Sleep(230); Pump();
+                PumpUntil(delegate { return view.Control<FrameworkElement>("MainPanel").Visibility == Visibility.Collapsed; }, 1000);
                 Render(view, Path.Combine(directory, "settings-large.png"));
                 view.Control<Button>("SettingsBack").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 view.OpenEdit(viewState.Pending.First()); Render(view, Path.Combine(directory, "edit-large.png"));
@@ -1146,9 +1204,11 @@ namespace DesktopTodo
                 motionView.Window.Show(); Pump();
                 motionView.SettingsOpen = true; Pump(); System.Threading.Thread.Sleep(230); Pump();
                 motionView.OpenSettingsCategory("BasicSectionLabel"); Pump();
-                Check(motionView.CategoryDialogOpen && motionView.SettingsCategoryBackdrop.HasAnimatedProperties,
+                Border motionSurface = motionView.SettingsCategoryBackdrop.Children.OfType<Border>().Single();
+                Check(motionView.CategoryDialogOpen && motionSurface.HasAnimatedProperties,
                     "可见设置分类小窗口进入时使用透明度过渡");
-                System.Threading.Thread.Sleep(230); Pump();
+                Check(PumpUntil(delegate { return !motionSurface.HasAnimatedProperties; }, 800),
+                    "设置分类小窗口完成入场后再采样遮罩像素");
                 string motionScreenshot = Path.Combine(directory, "settings-motion-open.png");
                 Render(motionView, motionScreenshot);
                 using (System.Drawing.Bitmap corners = new System.Drawing.Bitmap(motionScreenshot))
@@ -1191,7 +1251,7 @@ namespace DesktopTodo
                 motionView.Window.Width = 720; motionView.Window.Height = 1100; Pump();
                 string largeMotionScreenshot = Path.Combine(directory, "settings-motion-large.png");
                 Render(motionView, largeMotionScreenshot);
-                Check(motionView.ContentScale == 1.8 && motionView.CategoryDialogOpen &&
+                Check(motionView.ContentScale > 1 && motionView.CategoryDialogOpen &&
                     NoBrightCornerSeams(largeMotionScreenshot),
                     "放大后的卡片四角无白边，分类弹框与遮罩完整显示");
                 motionView.Window.Close();
@@ -1233,11 +1293,11 @@ namespace DesktopTodo
             try
             {
                 ui.Window.Show(); AdvanceFrames(250);
-                Check(ui.Window.FontSize == 12.5 && ui.Window.FontFamily.Source.Contains("Segoe UI Variable") &&
+                Check(ui.Window.FontSize == 12.5 && ui.Window.FontFamily == UiTypography.InterfaceFamily &&
                     ui.Control<Border>("Card").Margin == new Thickness(8) && ui.Control<Border>("Card").Effect == null,
                     "正式版采用批准的字体与独立阴影，不把阴影效果加到文本和动画子树");
-                Check(ThemeCatalog.Normalize("graphite") == "graphite" && new AppState().ThemeId == "forest" &&
-                    ThemeCatalog.Normalize("unknown-old-theme") == "forest", "新增石墨主题不改变旧配色 ID、首次默认或旧数据回退规则");
+                Check(ThemeCatalog.Normalize("forest") == "forest" && new AppState().ThemeId == "graphite" &&
+                    ThemeCatalog.Normalize("unknown-old-theme") == "graphite", "默认使用柔白，旧主题 ID 保留原有选择");
                 foreach (ThemePalette palette in ThemeCatalog.All)
                 foreach (bool dark in new[] { false, true })
                 {
@@ -1248,11 +1308,23 @@ namespace DesktopTodo
                     mode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     string[] colors = dark ? palette.Dark : palette.Light;
                     string accentText = ThemeCatalog.AccentText(palette.Id, dark);
+                    var mark = (DrawingGroup)((DrawingImage)ui.Control<Image>("HeaderIcon").Source).Drawing;
+                    var markInk = (SolidColorBrush)((GeometryDrawing)mark.Children[1]).Pen.Brush;
+                    Check(mark.IsFrozen && markInk.Color == (Color)ColorConverter.ConvertFromString(colors[5]) &&
+                        ((GeometryDrawing)mark.Children[2]).Geometry is EllipseGeometry &&
+                        ((GeometryDrawing)mark.Children[3]).Geometry is EllipseGeometry,
+                        palette.Name + (dark ? "深色" : "浅色") + "首页进度图标跟随主题，保留勾选与两个圆点");
                     Check(appearance.ThemeId == palette.Id && appearance.DarkMode == dark &&
                         ((SolidColorBrush)ui.Window.Resources["CardBrush"]).Color == (Color)ColorConverter.ConvertFromString(colors[0]),
                         palette.Name + (dark ? "深色" : "浅色") + "通过真实主题和深色开关切换，无预览专用逻辑");
                     Check(ThemeCatalog.Contrast(colors[0], colors[1]) >= 7 && ThemeCatalog.Contrast(colors[0], colors[2]) >= 4.5 &&
                         ThemeCatalog.Contrast(colors[5], accentText) >= 4.5, palette.Name + (dark ? "深色" : "浅色") + "正文、辅助文字和主按钮对比度达标");
+                    string settingsColor = dark ? palette.SettingsDark : palette.SettingsLight;
+                    Check(ThemeCatalog.Contrast(settingsColor, colors[1]) >= 7 && ThemeCatalog.Contrast(settingsColor, colors[2]) >= 4.5 &&
+                        ThemeCatalog.Contrast(settingsColor, "#000000") < ThemeCatalog.Contrast(colors[0], "#000000") &&
+                        ((SolidColorBrush)ui.Control<Border>("SettingsPageSurface").Background).Color ==
+                            (Color)ColorConverter.ConvertFromString(SystemParameters.HighContrast ? colors[0] : settingsColor),
+                        palette.Name + (dark ? "深色" : "浅色") + "设置底色有单独层次，文字保持可读");
                     Check(((SolidColorBrush)ui.Control<Button>("EditSaveButton").Foreground).Color == (Color)ColorConverter.ConvertFromString(accentText),
                         "主按钮文字跟随 " + palette.Id + (dark ? " dark" : " light") + " 的强调色亮度");
                     ResourceDictionary admin = LanAdminWindowLegacy.AdminResources(colors);
@@ -1270,6 +1342,33 @@ namespace DesktopTodo
                     Render(ui, Path.Combine(directory, "v142-home-" + palette.Id + (dark ? "-dark" : "-light") + ".png"));
                 }
                 appearance.ThemeId = "graphite"; appearance.DarkMode = false; ui.ApplyTheme();
+                ui.SettingsOpen = true; ui.OpenSettingsCategory("ThemeLabel");
+                var glassSwitch = ui.Control<CheckBox>("FrostedGlassToggle");
+                glassSwitch.IsChecked = true;
+                glassSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Border glassCard = ui.Control<Border>("Card");
+                Color[] neutralStops = ((RadialGradientBrush)glassCard.Background).GradientStops.Select(stop => stop.Color).ToArray();
+                appearance.ThemeId = "mint"; ui.ApplyTheme();
+                Check(appearance.FrostedGlass && glassCard.Background.IsFrozen && glassCard.Effect == null &&
+                    ((RadialGradientBrush)glassCard.Background).GradientStops[1].Color != neutralStops[1] &&
+                    ui.Control<Border>("SettingsPageSurface").IsVisible &&
+                    ui.Control<Border>("SettingsPageSurface").Background == ui.Window.Resources["SettingsPageBrush"],
+                    "主页毛玻璃独立开启并随主题换色，设置页使用实色主题背景");
+                using (var snapshot = new MemoryStream(Storage.Serialize(appearance.CopyForSave(1))))
+                    Check(((AppState)new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(AppState)).ReadObject(snapshot)).FrostedGlass,
+                        "毛玻璃开关通过后台快照持久保存");
+                ui.SettingsOpen = false;
+                AdvanceFrames(180);
+                Render(ui, Path.Combine(directory, "v159-home-mint-glass.png"));
+                glassSwitch.IsChecked = false;
+                glassSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(!appearance.FrostedGlass && glassCard.Background is SolidColorBrush, "关闭毛玻璃恢复实色");
+                var legacy = new AppState { ThemeId = "silver", DarkMode = true, WindowOpacityPercent = 85 };
+                legacy.Validate();
+                Check(ui.Window.FindName("ThemeSilver") == null && glassSwitch.IsEnabled &&
+                    legacy.ThemeId == ThemeCatalog.DefaultId && legacy.FrostedGlass && legacy.DarkMode && legacy.WindowOpacityPercent == 85,
+                    "外观移除银白入口，旧配置迁移到柔白毛玻璃并保留透明度和深色外观");
+                appearance.ThemeId = "graphite"; ui.ApplyTheme();
                 ui.OpenEdit(item); AdvanceFrames(230); Render(ui, Path.Combine(directory, "v142-edit.png"));
                 ui.Control<Button>("EditCancelButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 ui.Window.Width = 360; ui.Window.Height = 520; ui.RefreshImportedState(); AdvanceFrames(230);
@@ -1323,7 +1422,7 @@ namespace DesktopTodo
                     "普通设置点击和连续滑块操作不重复读自启注册表或重建副屏选项");
                 Check(ui.IsSavePending && !ui.IsSaved && initialFile.SequenceEqual(File.ReadAllBytes(store.DataPath)),
                     "连续设置修改立即显示保存中，合并窗口内不在界面线程写盘");
-                Check(ui.Control<TextBlock>("StatusLabel").Text.Contains("正在保存") &&
+                Check(((FrameworkElement)ui.Control<TextBlock>("StatusLabel").Parent).Visibility == Visibility.Collapsed &&
                     Object.ReferenceEquals(ui.Control<System.Windows.Shapes.Ellipse>("StatusDot").Fill, ui.Window.Resources["MutedBrush"]),
                     "正常后台保存使用中性状态提示，不闪烁红色保存失败标志");
                 controller.Tick();
@@ -1446,6 +1545,9 @@ namespace DesktopTodo
                 AppState state = new AppState { Language = "zh-CN", DesktopMode = embedded, Locked = false, Width = 440, Height = 636,
                     PositionSet = true, X = monitors[0].Work.Left + 80, Y = monitors[0].Work.Top + 80 };
                 state.Add("跨屏字号与布局测试");
+                foreach (Native.MonitorArea screen in monitors)
+                    DisplayLayout.Store(state, screen.LayoutKey, screen.Work, Native.MonitorScale(screen.Handle),
+                        screen.Work.Left + 80, screen.Work.Top + 80, 440, 636);
                 Window host = new Window { Width = 800, Height = 900, WindowStyle = WindowStyle.None, ShowInTaskbar = false };
                 TodoWindow view = new TodoWindow(state);
                 try
@@ -1502,6 +1604,9 @@ namespace DesktopTodo
             }
             AppState large = new AppState { Language = "zh-CN", DesktopMode = false, Locked = false, Width = 900, Height = 1300,
                 PositionSet = true, X = monitors[0].Work.Left + 10, Y = monitors[0].Work.Top + 10 };
+            foreach (Native.MonitorArea screen in monitors)
+                DisplayLayout.Store(large, screen.LayoutKey, screen.Work, Native.MonitorScale(screen.Handle),
+                    screen.Work.Left + 10, screen.Work.Top + 10, 900, 1300);
             TodoWindow largeView = new TodoWindow(large);
             try
             {
@@ -1523,18 +1628,35 @@ namespace DesktopTodo
             }
             finally { largeView.Window.Close(); }
         }
+        private static bool SameSavedLayout(AppState before, AppState after)
+        {
+            if (before.PositionSet != after.PositionSet || before.X != after.X || before.Y != after.Y ||
+                before.Width != after.Width || before.Height != after.Height || before.LayoutDisplay != after.LayoutDisplay) return false;
+            if (before.DisplayLayouts == null || after.DisplayLayouts == null)
+                return before.DisplayLayouts == after.DisplayLayouts;
+            return before.DisplayLayouts.Count == after.DisplayLayouts.Count && before.DisplayLayouts.All(entry =>
+            {
+                DisplayPlacement placement;
+                return after.DisplayLayouts.TryGetValue(entry.Key, out placement) && entry.Value.Equals(placement);
+            });
+        }
         private static void CheckWindowMove44(string directory)
         {
             AppState state = new AppState { Language = "zh-CN", DesktopMode = false, Locked = false, ThemeId = "graphite" };
             state.Add("独立移动回归测试");
             TodoWindow view = new TodoWindow(state);
+            IntPtr previousSurface = Native.TestSurface;
             try
             {
+                // The exact pointer delta here belongs to the preview test.
+                // An open DeskShelf on the real desktop can snap the target.
+                Native.TestSurface = new IntPtr(-1);
                 view.Window.Show(); view.InitializeNative(true, false, IntPtr.Zero); AdvanceFrames(240);
                 Check(VisualDescendants<SoftCardShadow>(view.Window).Count() == 1 &&
                     !VisualDescendants<FrameworkElement>(view.Window).Any(element => element.Effect is System.Windows.Media.Effects.DropShadowEffect),
                     "主体柔和圆角阴影用轻量矢量绘制，快照不再执行整窗模糊");
                 Native.Rect original; Native.PhysicalWindowRect(view.Desktop.Handle, out original);
+                AppState saved = state.CopyForSave(state.LastSavedAt);
                 Native.Point start = new Native.Point { X = original.Left + 60, Y = original.Top + 45 };
                 view.BeginWindowMove(start); view.ContinueWindowMove(new Native.Point { X = start.X + 1, Y = start.Y + 1 });
                 Native.Rect below; Native.PhysicalWindowRect(view.Desktop.Handle, out below);
@@ -1543,7 +1665,8 @@ namespace DesktopTodo
                 Native.Rect moved; Native.PhysicalWindowRect(view.MovePreviewHandle, out moved);
                 Check(moved.Left == original.Left - 12 && moved.Top == original.Top + 9 && view.MovePreviewActive &&
                     GestureWindowClip.PixelsSuppressed(view.Desktop.Handle),
-                    "普通窗口与桌面模式一致：首次越过阈值建立一份固定画面的原生预览，原 HWND 不反复移动");
+                    "普通窗口与桌面模式一致：首次越过阈值建立一份固定画面的原生预览，原 HWND 不反复移动（偏移 " +
+                    (moved.Left - original.Left) + ", " + (moved.Top - original.Top) + "，预览 " + view.MovePreviewActive + "）");
                 IntPtr retainedPreview = view.MovePreviewHandle;
                 System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
                 for (int i = 0; i < 100; i++) view.ContinueWindowMove(new Native.Point { X = start.X - 12 - i % 2, Y = start.Y + 9 });
@@ -1551,7 +1674,7 @@ namespace DesktopTodo
                 Check(view.MovePreviewHandle == retainedPreview && view.MovePreviewSurfaceBuilds == 1 && Native.IsWindowVisible(retainedPreview),
                     "连续窗口移动复用同一份可见代理，不重复截图或重建像素表面");
                 view.FinishWindowMoveForTest(false); Pump(); Native.PhysicalWindowRect(view.Desktop.Handle, out moved);
-                Check(SameRect(original, moved) && !state.PositionSet, "取消直接移动后恢复原位置，不保存草稿位置");
+                Check(SameRect(original, moved) && SameSavedLayout(saved, state), "取消直接移动后恢复原位置，不保存草稿位置");
                 view.BeginWindowMove(start); state.Locked = true;
                 view.ContinueWindowMove(new Native.Point { X = start.X - 25, Y = start.Y + 20 });
                 view.FinishWindowMoveForTest(false); Native.PhysicalWindowRect(view.Desktop.Handle, out moved);
@@ -1562,19 +1685,23 @@ namespace DesktopTodo
                 Check(state.PositionSet && state.X == moved.Left && state.Y == moved.Top, "普通窗口松手后保存真实最终位置");
                 Render(view, Path.Combine(directory, "v144-move-restored.png"));
             }
-            finally { view.Window.Close(); }
+            finally { Native.TestSurface = previousSurface; view.Window.Close(); }
             Window host = new Window { Width = 1200, Height = 1000, WindowStyle = WindowStyle.None, ShowInTaskbar = false };
             TodoWindow attached = new TodoWindow(new AppState { Language = "zh-CN", DesktopMode = true, Locked = false, ThemeId = "graphite" });
             try
             {
-                host.Show(); attached.Window.Show(); attached.InitializeNative(false, false, new WindowInteropHelper(host).Handle); AdvanceFrames(240);
+                host.Show(); Native.TestSurface = new WindowInteropHelper(host).Handle;
+                attached.Window.Show(); attached.InitializeNative(false, false, Native.TestSurface); AdvanceFrames(240);
                 Native.Rect original; Native.PhysicalWindowRect(attached.Desktop.Handle, out original);
                 Native.Point start = new Native.Point { X = original.Left + 60, Y = original.Top + 45 };
                 Border card = attached.Control<Border>("Card");
                 attached.BeginWindowMove(start); card.CaptureMouse();
-                attached.ContinueWindowMove(new Native.Point { X = start.X - 15, Y = start.Y + 10 }); Pump();
-                Check(attached.Desktop.IsAttached && attached.MovePreviewActive && attached.Control<Border>("Card").Opacity == 0 &&
-                    attached.Control<Grid>("CardShadow").Opacity == 0, "嵌入桌面仍用独立代理移动，实时卡片与阴影一起隐藏，无双重阴影残留");
+                // Inspect the synthetic position before dispatching queued
+                // input from the physical pointer that this HWND now captures.
+                attached.ContinueWindowMove(new Native.Point { X = start.X - 15, Y = start.Y + 10 });
+                Check(attached.Desktop.IsAttached && attached.MovePreviewActive && GestureWindowClip.PixelsSuppressed(attached.Desktop.Handle) &&
+                    attached.Control<Border>("Card").Opacity == 1 && attached.Control<Grid>("CardShadow").Opacity == 1,
+                    "嵌入桌面移动时原生裁切同时隐藏卡片和阴影，保留可立即恢复的实时画面");
                 IntPtr preview = attached.MovePreviewHandle; Native.Rect previewRect; Native.PhysicalWindowRect(preview, out previewRect);
                 Native.Rect sourceRect; Native.PhysicalWindowRect(attached.Desktop.Handle, out sourceRect);
                 Native.Point endPoint = new Native.Point { X = start.X - 15, Y = start.Y + 10 };
@@ -1606,7 +1733,7 @@ namespace DesktopTodo
                 Check(!Native.IsWindow(secondPreview) && !GestureWindowClip.PixelsSuppressed(attached.Desktop.Handle) && Math.Abs(card.Opacity - .7) < .001,
                     "连续拖动结束保留用户70%透明度，恢复像素可见性且不残留代理");
             }
-            finally { attached.Window.Close(); host.Close(); }
+            finally { Native.TestSurface = previousSurface; attached.Window.Close(); host.Close(); }
         }
         private static void CheckInkAlignment43(string directory)
         {
@@ -1907,7 +2034,7 @@ namespace DesktopTodo
                 Check(historyView.Control<StackPanel>("CompletedList").Children.OfType<Grid>().Count() == 50 && historyView.Control<Button>("CompletedLoadMore").Parent != null,
                     "展开已完成首批只创建五十条历史行，后续仍可加载而不删除原数据");
                 historyView.Control<Expander>("CompletedSection").IsExpanded = false;
-                Check(historyView.Control<StackPanel>("CompletedList").Children.Count == 0,
+                Check(PumpUntil(delegate { return historyView.Control<StackPanel>("CompletedList").Children.Count == 0; }, 800),
                     "重新折叠已完成释放历史行的视觉引用");
             }
             finally { historyView.Window.Close(); }
@@ -2081,6 +2208,28 @@ namespace DesktopTodo
                     reopened.Window.Height == Math.Min(expectedWindowHeight, SystemParameters.WorkArea.Height),
                     "重新创建管理员窗口实际恢复保存尺寸，不仅检查偏好文件");
                 reopened.Window.Close();
+            }
+            using (LanAdminWindow glassAdmin = new LanAdminWindow(new AppState { FrostedGlass = true }, Path.Combine(fixture, "v160-admin-glass")))
+            {
+                Window glassWindow = glassAdmin.Window;
+                glassWindow.Show(); Pump();
+                Border surface = (Border)glassWindow.Content;
+                Check(surface.Background is RadialGradientBrush && surface.BorderBrush is LinearGradientBrush,
+                    "浅色毛玻璃局域网窗口使用和主卡片一致的背景与边缘");
+                RenderLaidOutWindow(glassWindow, Path.Combine(directory, "v160-admin-glass.png"));
+                Button[] caption = VisualDescendants<Button>(surface)
+                    .Where(System.Windows.Shell.WindowChrome.GetIsHitTestVisibleInChrome).ToArray();
+                caption[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(PumpUntil(delegate { return glassWindow.WindowState == WindowState.Maximized; }, 2000) &&
+                    surface.CornerRadius.TopLeft == 0, "实际点击局域网标题栏可最大化，窗口边角贴合工作区");
+                caption[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(PumpUntil(delegate { return glassWindow.WindowState == WindowState.Normal; }, 2000) &&
+                    surface.CornerRadius.TopLeft == 16, "点击同一窗口按钮可还原尺寸及圆角");
+                caption[0].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(PumpUntil(delegate { return glassWindow.WindowState == WindowState.Minimized; }, 2000), "标题栏最小化可从任务栏找回");
+                SystemCommands.RestoreWindow(glassWindow); Pump();
+                caption[2].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(!glassWindow.IsVisible, "标题栏关闭按钮关闭局域网窗口");
             }
             AppState darkAppearance = new AppState { DarkMode = true };
             using (LanAdminWindow darkAdmin = new LanAdminWindow(darkAppearance, Path.Combine(fixture, "v136-admin-dark")))
@@ -2280,14 +2429,14 @@ namespace DesktopTodo
                 Check(!admin.PendingRows.IsVisible && admin.UserList.IsVisible, "编辑只隐藏右侧原清单，左侧用户列表保持正常且无背景文字穿透");
                 Window reminder = admin.OpenReminder(remoteA); Pump();
                 Grid reminderRoot = (Grid)((Border)reminder.Content).Child; StackPanel body = (StackPanel)((ScrollViewer)reminderRoot.Children[0]).Content;
-                Check(body.Children.OfType<CheckBox>().Count() == 3 && body.Children.OfType<CheckBox>().All(t => t.Style == reminder.Resources["AdminSwitch"]),
+                Check(body.Children.OfType<CheckBox>().Count() == 3 && body.Children.OfType<CheckBox>().All(t => t.Style == reminder.Resources["SettingToggle"]),
                     "管理员提醒以三个主题开关替代任务完成式勾选框，操作逻辑与主页一致");
                 body.Children.OfType<CheckBox>().First().IsChecked = true;
                 Grid interval = body.Children.OfType<Grid>().Single(g => g.Name == "IntervalInputs");
                 TextBox[] inputs = VisualDescendants<TextBox>(interval).ToArray(); inputs[0].Text = ""; inputs[1].Text = "5"; AdvanceFrames(230);
                 Check(interval.Visibility == Visibility.Visible && inputs[0].Text == "" && inputs[1].Text == "5", "管理员提醒开启后显示小时分钟输入，小时为空的草稿不强行补零");
                 Check(body.Children.OfType<TextBlock>().Any(t => t.Text.Contains("每隔 5 分钟")), "管理员提醒显示清晰的当前规则摘要");
-                Check(VisualDescendants<System.Windows.Shapes.Ellipse>(body.Children.OfType<CheckBox>().First()).Single().RenderTransform.Value.OffsetX > 15.5,
+                Check(VisualDescendants<System.Windows.Shapes.Ellipse>(body.Children.OfType<CheckBox>().First()).Single().RenderTransform.Value.OffsetX == 14,
                     "提醒开关实际动画到开启端，视觉状态与规则一致");
                 RenderDragWindow(reminder, Path.Combine(directory, "v137-admin-reminder-on.png"));
                 reminder.Width = reminder.MinWidth; reminder.Height = reminder.MinHeight; Pump();
@@ -2345,7 +2494,7 @@ namespace DesktopTodo
                 Window reminder = dark.OpenReminder(task); AdvanceFrames(230);
                 Grid root = (Grid)((Border)reminder.Content).Child;
                 StackPanel body = (StackPanel)((ScrollViewer)root.Children[0]).Content;
-                Check(body.Children.OfType<CheckBox>().All(cbox => cbox.IsChecked == true && VisualDescendants<System.Windows.Shapes.Ellipse>(cbox).Single().RenderTransform.Value.OffsetX > 15.5),
+                Check(body.Children.OfType<CheckBox>().All(cbox => cbox.IsChecked == true && VisualDescendants<System.Windows.Shapes.Ellipse>(cbox).Single().RenderTransform.Value.OffsetX == 14),
                     "深色提醒初始开启状态真实落在右端，三种开关与已有规则一致");
                 FrameworkElement dailySpin = body.Children.OfType<Grid>().Single(g => g.Name != "IntervalInputs");
                 TextBox daily = VisualDescendants<TextBox>(dailySpin).Single();
@@ -2456,6 +2605,9 @@ namespace DesktopTodo
                 Check(view.TaskDragFrameUpdates == 1 && homeRows.Children.IndexOf(taskRow) > sourceIndex && taskRow.Opacity == 0,
                     "主页事项的一次渲染帧真实推进让位，原行隐藏");
                 RenderDragWindow(view.Window, Path.Combine(directory, "v138-task-frame-preview.png"));
+                AdvanceFrames(145);
+                Check(taskGhost.PreviewDisplacement < .01 && !taskGhost.Marker.IsEmpty && taskGhost.HasGhost,
+                    "待办让位短时间内到位，浮动待办和插入标记继续跟手");
                 view.EndTaskDragForTest(taskEnd, false); Pump();
                 Check(homeRows.Children.IndexOf(taskRow) == sourceIndex && taskRow.Opacity == 1 &&
                     homeRows.Children.Cast<UIElement>().All(e => e.RenderTransform.Value.IsIdentity) && state.PendingSort == sortBefore && changes == beforeTaskChange,
@@ -2488,11 +2640,14 @@ namespace DesktopTodo
                     "放大、深色和英文模式仍保持已完成底部锚点");
                 RenderLaidOutWindow(view.Window, Path.Combine(directory, "v138-home-dark-large.png"), 168);
                 state.DarkMode = false; state.Language = "zh-CN"; view.RefreshImportedState(); view.SettingsOpen = true; AdvanceFrames(260);
+                FrameworkElement overview = view.Control<FrameworkElement>("SettingsPanel");
+                Rect overviewBefore = rect(overview);
                 view.OpenSettingsCategory("BasicSectionLabel"); AdvanceFrames(55);
                 Border surface = view.SettingsCategoryBackdrop.Children.OfType<Border>().Single();
                 BitmapCache cache = surface.CacheMode as BitmapCache;
-                Check(cache != null && cache.RenderAtScale >= view.ContentScale - .01 && surface.RenderTransform.HasAnimatedProperties,
-                    "复杂分类弹框在位移动画中按实际缩放短期缓存，保留动画且不使用低分辨率缓存");
+                Check(cache == null && surface.RenderTransform is TransformGroup && surface.HasAnimatedProperties &&
+                    rect(overview) == overviewBefore && overview.Opacity == 1,
+                    "分类弹框轻微移动和缩放，总览保持静止且不建立整页位图缓存");
                 AdvanceFrames(280); Check(surface.CacheMode == null && Math.Abs(surface.RenderTransform.Value.OffsetY) < .1,
                     "入场后释放位图缓存并停在准确的布局位置，开关不在永久整页缓存里重绘");
                 CheckBox toggle = view.Control<CheckBox>("DesktopToggle"); toggle.ApplyTemplate();
@@ -2502,7 +2657,8 @@ namespace DesktopTodo
                     "开关仍有真实中间帧，用小型位移和透明度动画，不缓存整个页面");
                 AdvanceFrames(220); Check(Math.Abs(knob.RenderTransform.Value.OffsetX - 14) < .1, "开关动画准确到达开启端点");
                 view.SettingsCategoryBackdrop.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
-                AdvanceFrames(30); Check(surface.CacheMode is BitmapCache, "分类弹框退出也使用短期缓存");
+                AdvanceFrames(30); Check(surface.CacheMode == null && surface.RenderTransform is TransformGroup && surface.HasAnimatedProperties,
+                    "分类弹框退出时淡出并轻微缩小，不建立短期缓存");
                 view.OpenSettingsCategory("ThemeLabel"); AdvanceFrames(300);
                 Check(view.CategoryDialogOpen && surface.CacheMode == null, "退出中切换分类不会被旧动画关闭，完成后不残留缓存");
                 BitmapCache previousCache = new BitmapCache(); surface.CacheMode = previousCache; UiAnimation.CacheFor(surface, 60); AdvanceFrames(100);
@@ -2582,15 +2738,19 @@ namespace DesktopTodo
                 using (UiDrag.Session drag = UiDrag.BeginForTest(source, source.TranslatePoint(new Point(40, 15), root)))
                 { drag.Update(target.TranslatePoint(new Point(45, target.ActualHeight - 2), root)); drag.Complete(true); }
                 Check(a.SortOrder > c.SortOrder && changes == 2, "主页同组下半行落点保存到目标后方");
+                Check(!rows.Children.OfType<Grid>().Any(g => g.Tag == null && g.Children.OfType<TextBlock>().Any(t => t.Text == empty.Name)),
+                    "空分组不显示在主页，添加事项后恢复可拖入的标题");
+                state.Add("折叠组内保留的演示事项", empty.Id);
                 state.CollapsedGroupIds.Add(empty.Id); view.Refresh(); Pump(); source = row(a);
                 using (UiDrag.Session drag = UiDrag.BeginForTest(source, source.TranslatePoint(new Point(40, 15), root)))
-                { Grid h = heading("空分组"); drag.Update(h.TranslatePoint(new Point(60, 13), root)); Check(!drag.Marker.IsEmpty, "空分组或折叠标题均可直接接收待办"); drag.Complete(true); }
+                { Grid h = heading("空分组"); drag.Update(h.TranslatePoint(new Point(60, 13), root)); Check(!drag.Marker.IsEmpty, "有待办的折叠标题可直接接收待办"); drag.Complete(true); }
                 Check(a.GroupId == empty.Id && state.CollapsedGroupIds.Contains(empty.Id) && !rows.Children.OfType<Grid>().Any(g => g.Tag == a),
-                    "拖入折叠空组后正确更新归属和数量，并保持原折叠偏好");
+                    "拖入折叠组后正确更新归属和数量，并保持原折叠偏好");
+                state.Add("未分组内保留的演示事项");
                 state.CollapsedGroupIds.Clear(); view.Refresh(); Pump(); source = row(a);
                 using (UiDrag.Session drag = UiDrag.BeginForTest(source, source.TranslatePoint(new Point(40, 15), root)))
                 { Grid h = heading("未分组"); drag.Update(h.TranslatePoint(new Point(60, 13), root)); drag.Complete(true); }
-                Check(a.GroupId == null && changes == 4, "主页也可以拖到没有事项的未分组入口");
+                Check(a.GroupId == null && changes == 4, "主页也可以拖到有待办的未分组标题");
                 string pinGroup = pin.GroupId; source = row(pin); target = row(c);
                 using (UiDrag.Session drag = UiDrag.BeginForTest(source, source.TranslatePoint(new Point(40, 15), root)))
                 { drag.Update(new Point(-15, -15)); drag.Complete(true); }
@@ -2664,6 +2824,7 @@ namespace DesktopTodo
             Native.MonitorArea smaller = new Native.MonitorArea { DeviceName = "DISPLAY2", IsPrimary = false,
                 Bounds = new System.Drawing.Rectangle(-1000, 0, 1000, 500), Work = new System.Drawing.Rectangle(-1000, 0, 1000, 480) };
             state.SecondaryOffsetX = 900; state.SecondaryOffsetY = 800;
+            DisplayLayout.Store(state, smaller.LayoutKey, smaller.Work, 1, -100, 800, 400, 600);
             SecondaryStartup.Restore(state, smaller);
             Check(state.X == -320 && state.Y == 0 && state.Width == 400 && state.Height == 600 && state.SecondaryOffsetX == 900 && state.SecondaryOffsetY == 800,
                 "副屏分辨率变小时窗口等比收纳保持可见，原偏好尺寸与坐标仍保留以待屏幕恢复");
@@ -2788,8 +2949,9 @@ namespace DesktopTodo
                 Check(state.OrderedGroups.First() == life && state.OrderedGroups.Skip(1).First() == work, "多个置顶分组之间仍可自由拖动排序");
                 view.SetGroupPinned(life, false);
                 heading(work.Name).ContextMenu.Items.OfType<MenuItem>().Single(m => m.Header.ToString() == "取消置顶分组").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Check(!work.Pinned && heading("未分组") == pending.Children.OfType<Grid>().First(g => g.Tag == null) && task.GroupId == work.Id && done.GroupId == work.Id,
-                    "取消置顶恢复普通分组区域，不改变待办归属、完成状态与时间");
+                Check(!work.Pinned && heading(work.Name) == pending.Children.OfType<Grid>().First(g => g.Tag == null) &&
+                    !pending.Children.OfType<Grid>().Any(g => g.Tag == null && g.Children.OfType<TextBlock>().Any(t => t.Text == "未分组")) && task.GroupId == work.Id && done.GroupId == work.Id,
+                    "取消置顶后普通组仍可见、空未分组保持隐藏，不改变事项归属与完成状态");
                 foreach (bool dark in new[] { false, true })
                 {
                     state.DarkMode = dark; view.ApplyTheme(); view.OpenGroupName(work); AdvanceFrames(230);
@@ -3363,3 +3525,4 @@ namespace DesktopTodo
         }
     }
 }
+

@@ -56,7 +56,33 @@ namespace DesktopTodo
             public System.Drawing.Rectangle Bounds, Work;
             public string DeviceName;
             public bool IsPrimary;
+            private string layoutKey;
+            internal string LayoutKey
+            {
+                get
+                {
+                    if (layoutKey != null) return layoutKey;
+                    DisplayDevice device = new DisplayDevice { Size = Marshal.SizeOf(typeof(DisplayDevice)) };
+                    // Ask for the monitor interface path, which does not depend on
+                    // the DISPLAY number assigned to its desktop source.
+                    layoutKey = DeviceName ?? "";
+                    if (!String.IsNullOrEmpty(DeviceName) && EnumDisplayDevices(DeviceName, 0, ref device, 1) &&
+                        !String.IsNullOrWhiteSpace(device.Id)) layoutKey = device.Id;
+                    return layoutKey;
+                }
+            }
         }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct DisplayDevice
+        {
+            public int Size;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
+        }
+        [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode)]
+        private static extern bool EnumDisplayDevices(string adapter, uint index, ref DisplayDevice device, uint flags);
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct MonitorInfo
         {
             public int Size;

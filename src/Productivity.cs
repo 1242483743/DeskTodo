@@ -33,6 +33,7 @@ namespace DesktopTodo
         private TextBlock timeDisplayLabel;
         private StackPanel lanConnectionDetails;
         private Button recentDeletedButton, historyButton, updateButton;
+        private CheckBox reduceMotionToggle;
         private readonly List<Button> advancedButtons = new List<Button>();
         private bool featureReady;
         private bool compactSearchLayout;
@@ -79,8 +80,13 @@ namespace DesktopTodo
             // the list on a minimum-size card. Its name stays in the window scope.
             FrameworkElement searchBar = Control<FrameworkElement>("SearchBar");
             ((Panel)VisualTreeHelper.GetParent(searchBar)).Children.Remove(searchBar);
-            Grid.SetRow(searchBar, 1); searchBar.Margin = Control<Border>("AddBar").Margin;
-            Control<Grid>("MainPanel").Children.Add(searchBar);
+            // Both modes live inside the very same painted input frame. The
+            // hidden draft keeps its desired size, so layout rounding cannot
+            // introduce even a fractional-pixel row-height change on switching.
+            searchBar.Margin = new Thickness(0);
+            Control<Grid>("InputHost").Children.Add(searchBar);
+            Control<Button>("SearchClose").Height = Control<Button>("AddButton").Height;
+            Control<Button>("SearchClose").Width = Control<Button>("AddButton").Width;
             Control<Button>("SearchClose").Content = UiGlyphs.Close();
             Control<TextBlock>("SearchResultLabel").SizeChanged += delegate { SizeCompletedArea(); };
             Control<Button>("SearchButton").Click += delegate { SetSearchOpen(!SearchOpen); };
@@ -123,6 +129,14 @@ namespace DesktopTodo
             timeDisplayLabel = FeatureLabel("事项时间", "Task timestamps");
             appearance.Children.Insert(insert++, timeDisplayLabel);
             appearance.Children.Insert(insert++, timeDisplaySelect);
+            reduceMotionToggle = new CheckBox { Style = Window.Resources["SettingToggle"] as Style,
+                Content = L("减少动画", "Reduce motion") };
+            Window.RegisterName("ReduceMotionToggle", reduceMotionToggle);
+            reduceMotionToggle.Click += delegate {
+                if (suppressSettingsEvents) return;
+                State.ReduceMotion = reduceMotionToggle.IsChecked == true; ApplyMotionPreference(); NotifySettingsChanged();
+            };
+            appearance.Children.Insert(insert++, reduceMotionToggle);
             timeDisplaySelect.SelectionChanged += delegate
             {
                 if (suppressSettingsEvents || !featureReady) return;
@@ -131,8 +145,8 @@ namespace DesktopTodo
                 NotifySettingsChanged(); RefreshTaskTimes(); RefreshSettings();
             };
             StackPanel extraAppearance = CollapseAdvanced(appearance, "高级设置", "Advanced options");
-            UIElement[] extras = appearance.Children.Cast<UIElement>().Where(c => c != timeDisplaySelect && c != timeDisplayLabel &&
-                !themeControls.Contains(c) && !(c is Button && advancedButtons.Contains((Button)c)) && c != extraAppearance).ToArray();
+            var extraReveal = (SectionReveal)VisualTreeHelper.GetParent(extraAppearance);
+            UIElement[] extras = appearance.Children.Cast<UIElement>().Where(c => !themeControls.Contains(c) && !(c is Button && advancedButtons.Contains((Button)c)) && c != extraReveal).ToArray();
             foreach (UIElement extra in extras) { appearance.Children.Remove(extra); extraAppearance.Children.Add(extra); }
             // Name edits commit when leaving the field, just like other preferences.
             Control<Button>("TitleSaveButton").Visibility = Visibility.Collapsed;
@@ -168,7 +182,7 @@ namespace DesktopTodo
                 Grid pair = row as Grid;
                 if (pair != null) foreach (Button child in pair.Children.OfType<Button>()) child.Margin = new Thickness(0);
             }
-            exit.Margin = new Thickness(0, 12, 0, 0); management.Children.Add(exit);
+            exit.Margin = new Thickness(0); management.Children.Add(exit);
             featureReady = true;
             RefreshProductivitySettings();
         }
@@ -189,15 +203,23 @@ namespace DesktopTodo
         private Button FeatureButton(string zh, string en, Action click)
         {
             Button button = new Button { Content = L(zh, en), Tag = new[] { zh, en },
-                Style = Window.Resources["ActionButton"] as Style, Margin = new Thickness(0, 0, 0, 8) };
+                Style = Window.Resources["ActionButton"] as Style, FontSize = 13, FontWeight = FontWeights.Medium,
+                Margin = new Thickness(0, 0, 0, 8) };
+            AddSettingsFocusOutline(button);
             button.Click += delegate { click(); }; return button;
         }
         private StackPanel CollapseAdvanced(StackPanel parent, string zh, string en)
         {
-            StackPanel content = new StackPanel { Visibility = Visibility.Collapsed };
+            var content = new StackPanel();
+            var reveal = new SectionReveal { Child = content };
+            advancedReveals.Add(reveal);
+            reveal.SizeChanged += delegate { ScrollAdvancedPreviewIntoView(reveal); };
             Button button = FeatureButton(zh + "  ›", en + "  ›", delegate
-            { content.Visibility = content.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; });
-            advancedButtons.Add(button); parent.Children.Add(button); parent.Children.Add(content); return content;
+            {
+                bool opening = !reveal.IsExpanded;
+                reveal.SetExpanded(opening, parent.IsVisible && MotionEnabled, opening ? 320 : 210);
+            });
+            advancedButtons.Add(button); parent.Children.Add(button); parent.Children.Add(reveal); return content;
         }
         private static UIElement DirectChild(StackPanel parent, FrameworkElement element)
         {
@@ -224,12 +246,13 @@ namespace DesktopTodo
         private void RefreshProductivitySettings()
         {
             if (!featureReady) return;
-            Control<TextBlock>("CustomSectionLabel").Text = L("外观", "Appearance");
-            Control<TextBlock>("ManagementLabel").Text = L("数据与管理", "Data and maintenance");
             timeDisplayLabel.Text = L("事项时间", "Task timestamps");
-            foreach (Button button in advancedButtons.Concat(new[] { recentDeletedButton, historyButton, updateButton }))
-            { string[] texts = button.Tag as string[]; if (texts != null) button.Content = L(texts[0], texts[1]); }
-            recentDeletedButton.Content = L("最近删除", "Recently deleted") + "（" + State.RecentlyDeleted.Count() + "）";
+            foreach (Button button in advancedButtons.Concat(new[] { historyButton, updateButton }))
+            { string[] texts = button.Tag as string[]; if (texts != null) { string text = L(texts[0], texts[1]); if (!Object.Equals(button.Content, text)) button.Content = text; } }
+            string recentCaption = L("最近删除", "Recently deleted") + "（" + State.Items.Count(item => item.Deleted) + "）";
+            if (!Object.Equals(recentDeletedButton.Content, recentCaption)) recentDeletedButton.Content = recentCaption;
+            reduceMotionToggle.Content = L("减少动画", "Reduce motion"); reduceMotionToggle.IsChecked = State.ReduceMotion;
+            ApplyMotionPreference();
             bool previousSuppress = suppressSettingsEvents; suppressSettingsEvents = true;
             try
             {
@@ -240,16 +263,10 @@ namespace DesktopTodo
             }
             finally { suppressSettingsEvents = previousSuppress; }
             lanConnectionDetails.Visibility = State.LanSharingEnabled ? Visibility.Visible : Visibility.Collapsed;
-            UpdateSettingsCategoryLabels();
         }
         internal void ExpandAdvancedSettings()
         {
-            foreach (Button button in advancedButtons)
-            {
-                StackPanel parent = VisualTreeHelper.GetParent(button) as StackPanel;
-                int at = parent.Children.IndexOf(button);
-                ((FrameworkElement)parent.Children[at + 1]).Visibility = Visibility.Visible;
-            }
+            foreach (SectionReveal reveal in advancedReveals) reveal.SetExpanded(true, false, 0);
         }
         internal void SetSearchOpen(bool open)
         {
@@ -259,8 +276,12 @@ namespace DesktopTodo
                 searchExpanded = false; searchCollapsedGroups.Clear();
             }
             Control<FrameworkElement>("SearchBar").Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            Control<FrameworkElement>("AddBar").Visibility = open ? Visibility.Collapsed : Visibility.Visible;
-            Control<FrameworkElement>("SearchResultLabel").Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            // Hidden retains the add draft's measured height, including a
+            // multiline draft, so entering/leaving search cannot move the list.
+            Control<FrameworkElement>("AddEntry").Visibility = open ? Visibility.Hidden : Visibility.Visible;
+            Control<FrameworkElement>("SearchResultLabel").Visibility = Visibility.Collapsed;
+            ContextMenu picker = Control<Button>("AddGroupButton").ContextMenu;
+            if (picker != null && picker.IsOpen) picker.IsOpen = false;
             if (open) { Refresh(); Control<TextBox>("SearchInput").Focus(); Control<TextBox>("SearchInput").SelectAll(); }
             else
             {
@@ -289,6 +310,7 @@ namespace DesktopTodo
         private void RefreshSearchResults()
         {
             if (!featureReady) return;
+            Control<TextBlock>("SearchHint").Text = L("搜索事项或分组…", "Search tasks or groups…");
             int pending = VisiblePending().Count(), done = VisibleCompleted().Count();
             Control<TextBlock>("SearchResultLabel").Text = searchQuery.Length == 0
                 ? L("按内容或分组查找全部未完成和已完成事项", "Search all pending and completed tasks by text or group")
@@ -346,13 +368,35 @@ namespace DesktopTodo
             }
             ShowFeaturePage(page, L("最近删除", "Recently deleted"));
         }
-        private void AppendCompletedPage(List<UIElement> rows, List<TodoItem> items)
+        private void AppendCompletedPage(List<UIElement> rows, List<TodoItem> items, int? pageSize = null)
         {
-            foreach (TodoItem item in items.Take(completedVisibleLimit)) rows.Add(CachedTaskRow(item));
-            if (items.Count <= completedVisibleLimit) return;
-            int left = items.Count - completedVisibleLimit;
+            int limit = pageSize ?? completedVisibleLimit;
+            List<TodoItem> page = items.Take(limit).ToList();
+            if (searchQuery.Length > 0 && !State.DisableGroups && State.Groups.Count > 0)
+            {
+                // Completed search results also retain their real group names.
+                // These headings are separate from pending headings, so no
+                // cached UI element is ever attached to two parents.
+                ILookup<string, TodoItem> members = page.ToLookup(item => item.GroupId ?? "");
+                foreach (TodoGroup group in State.OrderedGroups.Where(g => g.Pinned)) AppendCompletedSearchGroup(rows, members[group.Id], group.Name);
+                AppendCompletedSearchGroup(rows, members[""], L("未分组", "Ungrouped"));
+                foreach (TodoGroup group in State.OrderedGroups.Where(g => !g.Pinned)) AppendCompletedSearchGroup(rows, members[group.Id], group.Name);
+            }
+            else foreach (TodoItem item in page) rows.Add(CachedTaskRow(item));
+            if (items.Count <= limit) return;
+            int left = items.Count - limit;
             completedMoreButton.Content = L("加载更多（剩余 " + left + " 条）", "Load more (" + left + " remaining)");
             rows.Add(completedMoreButton);
+        }
+        private void AppendCompletedSearchGroup(List<UIElement> rows, IEnumerable<TodoItem> members, string name)
+        {
+            List<TodoItem> items = members.ToList(); if (items.Count == 0) return;
+            TextBlock heading = new TextBlock { Text = name + "（" + items.Count + "）", FontSize = 10.5,
+                Margin = new Thickness(0, rows.Count == 0 ? 2 : 9, 0, 4), TextTrimming = TextTrimming.CharacterEllipsis };
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+            System.Windows.Automation.AutomationProperties.SetName(heading, name);
+            rows.Add(heading);
+            foreach (TodoItem item in items) rows.Add(CachedTaskRow(item));
         }
         internal void ShowToast(string message)
         {
@@ -362,7 +406,7 @@ namespace DesktopTodo
             toastSurface.Visibility = Visibility.Visible;
             // Tiny notifications need only a fade, not a raster cache or moving
             // text. Keep glyph rendering identical before and after the animation.
-            if (SystemParameters.ClientAreaAnimation)
+            if (MotionEnabled)
                 toastSurface.BeginAnimation(UIElement.OpacityProperty,
                     new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120))
                     { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
@@ -373,7 +417,10 @@ namespace DesktopTodo
         private void ShowFeaturePage(StackPanel content, string title)
         {
             OpenSettingsCategory("ManagementLabel");
-            settingsCategoryScroll.Content = content; settingsCategoryTitle.Text = title;
+            settingsCategoryScroll.Visibility = Visibility.Collapsed;
+            if (settingsFeatureScroll == null) { settingsFeatureScroll = CreateSettingsPage(); settingsCategoryPages.Children.Add(settingsFeatureScroll); }
+            settingsCategoryScroll = settingsFeatureScroll; settingsFeatureScroll.Content = content;
+            settingsFeatureScroll.Visibility = Visibility.Visible; settingsCategoryTitle.Text = title;
         }
         internal void ShowBackupHistory(string[] files, Action<string> restore, string warning)
         {

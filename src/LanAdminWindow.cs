@@ -9,12 +9,13 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using System.Windows.Controls.Primitives;
 
 namespace DesktopTodo
 {
-    internal sealed class LanAdminWindow : IDisposable
+    internal sealed partial class LanAdminWindow : IDisposable
     {
         private readonly Window window;
         private readonly ListBox users, hiddenUsers;
@@ -43,6 +44,10 @@ namespace DesktopTodo
         private sealed class CachedRemoteRow { internal string Signature; internal FrameworkElement Row; }
         private readonly Dictionary<string, CachedRemoteRow> rowCache = new Dictionary<string, CachedRemoteRow>();
         private string rowAppearance;
+        private readonly Dictionary<string, Grid> headingCache = new Dictionary<string, Grid>();
+        private ViewportRows taskViewport;
+        private bool virtualizeTasks;
+        private List<UIElement> desiredPending;
         internal Func<LanPeer, LanRequest, LanResponse> SendForTest;
         internal Func<List<LanPeer>> DiscoverForTest;
         internal Action<string> Log;
@@ -77,21 +82,32 @@ namespace DesktopTodo
             Rect workArea = SystemParameters.WorkArea;
             window = new Window { Title = "DeskTodo 局域网管理", Width = Math.Max(680, Math.Min(preferences.WindowWidth, workArea.Width)), Height = Math.Max(460, Math.Min(preferences.WindowHeight, workArea.Height)),
                 MinWidth = 680, MinHeight = 460, WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                Background = card, Foreground = text, FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"),
-                FontSize = 13, ShowInTaskbar = true, Icon = UiAssets.ApplicationIcon };
-            window.Resources.MergedDictionaries.Add(LanAdminWindowLegacy.AdminResources(colors));
+                Background = Brushes.Transparent, Foreground = text, FontFamily = UiTypography.InterfaceFamily,
+                FontSize = 13, ShowInTaskbar = true, Icon = UiAssets.ApplicationIcon, WindowStyle = WindowStyle.None, AllowsTransparency = true };
+            WindowChrome.SetWindowChrome(window, new WindowChrome {
+                CaptionHeight = 44, ResizeBorderThickness = new Thickness(6), CornerRadius = new CornerRadius(0),
+                GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false
+            });
+            MotionPreference.SetEnabled(window, !appearance.ReduceMotion);
+            ResourceDictionary theme = LanAdminWindowLegacy.AdminResources(colors);
+            Brush[] brushes = { card, text, muted, line, input, accent, Solid(colors[6]) };
+            for (int i = 0; i < ThemeCatalog.ResourceNames.Length; i++)
+                theme[ThemeCatalog.ResourceNames[i]] = brushes[i];
+            theme["AccentTextBrush"] = accentText;
+            window.Resources.MergedDictionaries.Add(theme);
+            window.Resources.MergedDictionaries.Add(new SharedControlStyles());
             window.Resources.Add(SystemParameters.FocusVisualStyleKey, new Style(typeof(Control)));
             window.AddHandler(Keyboard.PreviewGotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(delegate(object sender, KeyboardFocusChangedEventArgs e)
             { Control focused = e.NewFocus as Control; if (focused != null) focused.FocusVisualStyle = null; }), true);
             window.Resources.MergedDictionaries.Add(MenuResources());
             UiInteraction.DisableHoverHints(window);
-            Grid root = new Grid { Margin = new Thickness(22), Background = card };
+            Grid root = new Grid { Margin = new Thickness(20, 9, 20, 17) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition());
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.Children.Add(new TextBlock { Text = "局域网待办管理", FontSize = 23, FontWeight = FontWeights.SemiBold, Foreground = text });
+            root.Children.Add(BuildHeader(palette, appearance.DarkMode));
 
-            Grid body = new Grid { Margin = new Thickness(0, 17, 0, 12) }; Grid.SetRow(body, 1);
+            Grid body = new Grid { Margin = new Thickness(0, 12, 0, 12) }; Grid.SetRow(body, 1);
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(244) });
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             body.ColumnDefinitions.Add(new ColumnDefinition());
@@ -153,10 +169,11 @@ namespace DesktopTodo
             right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             right.RowDefinitions.Add(new RowDefinition());
-            remoteTitle = new TextBlock { Text = "选择用户后查看待办", FontSize = 17, FontWeight = FontWeights.SemiBold,
+            remoteTitle = new TextBlock { Text = "选择用户后查看待办", FontSize = 16, FontWeight = FontWeights.SemiBold,
                 Foreground = text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(1, 2, 0, 10) };
             right.Children.Add(remoteTitle);
-            Border addBar = new Border { Background = input, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 5, 5, 5), Margin = new Thickness(0, 0, 0, 12) };
+            Border addBar = new Border { Background = input, BorderBrush = line, BorderThickness = new Thickness(.8),
+                CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 5, 5, 5), Margin = new Thickness(0, 0, 0, 12) };
             Grid.SetRow(addBar, 1); right.Children.Add(addBar);
             Grid addGrid = new Grid(); addGrid.ColumnDefinitions.Add(new ColumnDefinition());
             addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
@@ -182,7 +199,9 @@ namespace DesktopTodo
             addText.GotKeyboardFocus += delegate { addHint.Visibility = Visibility.Collapsed; };
             addText.LostKeyboardFocus += delegate { addHint.Visibility = String.IsNullOrEmpty(addText.Text) ? Visibility.Visible : Visibility.Collapsed; };
             addGroup = GroupBox(); addGroup.Margin = new Thickness(3, 2, 5, 2); Grid.SetColumn(addGroup, 1); addGrid.Children.Add(addGroup);
-            addButton = Button("", accent, accentText); addButton.Content = UiGlyphs.Plus();
+            addButton = Button("", accent, accentText);
+            addButton.Style = (Style)window.Resources["AddButtonStyle"]; addButton.Content = UiGlyphs.Plus();
+            System.Windows.Automation.AutomationProperties.SetName(addButton, "添加待办");
             addButton.Padding = new Thickness(0); addButton.VerticalAlignment = VerticalAlignment.Center;
             addButton.MinWidth = 0; addButton.Width = 36; addButton.Height = 36;
             addButton.FontSize = 20; addButton.Margin = new Thickness(0); addButton.Click += delegate { AddTask(); };
@@ -200,6 +219,7 @@ namespace DesktopTodo
             pendingCount = new TextBlock { Foreground = muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(pendingCount, 1); pendingHeading.Children.Add(pendingCount); taskBody.Children.Add(pendingHeading);
             pendingRows = new StackPanel(); taskBody.Children.Add(pendingRows);
+            taskViewport = new ViewportRows(taskScroll);
             taskBody.Children.Add(new Border { Height = 1, Background = line, Margin = new Thickness(0, 14, 0, 8) });
             completedToggle = Button("", Brushes.Transparent, muted); completedToggle.Margin = new Thickness(0);
             completedToggle.UseLayoutRounding = false;
@@ -259,7 +279,9 @@ namespace DesktopTodo
             status = new TextBlock { Text = "先扫描局域网内已开启共享的 DeskTodo", Foreground = muted,
                 TextWrapping = TextWrapping.Wrap, FontSize = 11 };
             Grid.SetRow(status, 2); root.Children.Add(status);
-            window.Content = root;
+            Border frame = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Child = root };
+            ThemeAppearance.ApplyCard(frame, palette, appearance.DarkMode, appearance.FrostedGlass, true);
+            window.Content = frame;
             window.Closed += delegate { Dispose(); };
             window.Closing += delegate
             {
@@ -272,14 +294,64 @@ namespace DesktopTodo
                 preferences.WindowHeight = useRestore ? savedBounds.Height : window.Height;
                 try { preferences.Save(); } catch (Exception error) { status.Text = "窗口大小保存失败：" + error.Message; }
             };
-            refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             refreshTimer.Tick += delegate
             {
-                if (UiDrag.IsActive) return;
+                refreshTimer.Stop();
+                if (UiDrag.IsActive) { ScheduleChangeCheck(.25); return; }
                 ApplyDeferredSnapshot();
-                if (!testDataMode && selectedPeer != null && snapshot != null) RefreshRemote(false);
+                MaintainChangeConnection();
             };
-            refreshTimer.Start();
+            window.IsVisibleChanged += delegate { ChangeVisibility(); };
+            window.StateChanged += delegate
+            {
+                frame.CornerRadius = new CornerRadius(window.WindowState == WindowState.Maximized ? 0 : 16);
+                ChangeVisibility();
+            };
+            code.TextChanged += delegate
+            {
+                StopChangeConnection(); changeAuthFailed = false; changeNeeded = true;
+                if (snapshot != null) ScheduleChangeCheck(.5);
+            };
+        }
+
+        private DockPanel BuildHeader(ThemePalette palette, bool dark)
+        {
+            DockPanel header = new DockPanel { Height = 36 };
+            StackPanel actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(actions, Dock.Right);
+            header.Children.Add(actions);
+            actions.Children.Add(CaptionButton("最小化", UiGlyphs.Minimize(), delegate { SystemCommands.MinimizeWindow(window); }));
+            Button maximize = CaptionButton("最大化", UiGlyphs.Maximize(false), delegate
+            {
+                if (window.WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(window);
+                else SystemCommands.MaximizeWindow(window);
+            });
+            actions.Children.Add(maximize);
+            actions.Children.Add(CaptionButton("关闭", UiGlyphs.Close(), window.Close));
+            window.StateChanged += delegate
+            {
+                bool maximized = window.WindowState == WindowState.Maximized;
+                maximize.Content = UiGlyphs.Maximize(maximized);
+                System.Windows.Automation.AutomationProperties.SetName(maximize, maximized ? "还原" : "最大化");
+            };
+
+            StackPanel brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            brand.Children.Add(new Image { Source = ThemeAppearance.HeaderIcon(palette, dark), Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0) });
+            brand.Children.Add(new TextBlock { Text = "局域网待办管理", FontSize = 20, FontWeight = FontWeights.SemiBold,
+                Foreground = text, VerticalAlignment = VerticalAlignment.Center });
+            header.Children.Add(brand);
+            return header;
+        }
+
+        private Button CaptionButton(string label, FrameworkElement icon, Action click)
+        {
+            Button button = new Button { Style = (Style)window.Resources["IconButton"], Content = icon,
+                Margin = new Thickness(4, 0, 0, 0), Focusable = false, IsTabStop = false };
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
+            WindowChrome.SetIsHitTestVisibleInChrome(button, true);
+            button.Click += delegate { click(); };
+            return button;
         }
 
         private static Brush Solid(string value) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)); }
@@ -332,6 +404,8 @@ namespace DesktopTodo
                 Foreground = text, FontFamily = window.FontFamily, FontSize = 13, ShowInTaskbar = false, Icon = UiAssets.ApplicationIcon,
                 UseLayoutRounding = true };
             dialog.Resources.MergedDictionaries.Add(window.Resources.MergedDictionaries[0]);
+            dialog.Resources.MergedDictionaries.Add(new SharedControlStyles());
+            MotionPreference.SetEnabled(dialog, MotionPreference.GetEnabled(window));
             UiInteraction.DisableHoverHints(dialog);
             Grid root = new Grid { Margin = new Thickness(22) };
             root.RowDefinitions.Add(new RowDefinition()); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -416,7 +490,7 @@ namespace DesktopTodo
         {
             StackPanel caption = new StackPanel(); caption.Children.Add(new TextBlock { Text = title, Foreground = text });
             caption.Children.Add(new TextBlock { Text = description, Foreground = muted, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
-            CheckBox toggle = new CheckBox { Content = caption, IsChecked = enabled, Style = window.Resources["AdminSwitch"] as Style, Margin = new Thickness(0, 4, 0, 4) };
+            CheckBox toggle = new CheckBox { Content = caption, IsChecked = enabled, Style = window.Resources["SettingToggle"] as Style };
             System.Windows.Automation.AutomationProperties.SetName(toggle, title); return toggle;
         }
         private FrameworkElement SpinInput(TextBox box, string unit, int maximum)
@@ -436,10 +510,13 @@ namespace DesktopTodo
             TextBlock suffix = new TextBlock { Text = unit, Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0) }; Grid.SetColumn(suffix, 2); row.Children.Add(suffix); return row;
         }
         private Button Button(string label, Brush background, Brush foreground)
-        { return new Button { Content = label, Height = 36, MinWidth = 78, Padding = new Thickness(11, 5, 11, 5),
+        {
+            string style = background == accent ? "PrimaryButton" : background == Brushes.Transparent ? "IconButton" : "ActionButton";
+            return new Button { Content = label, Height = 36, Width = Double.NaN, MinWidth = 78, Padding = new Thickness(11, 5, 11, 5),
             Margin = new Thickness(5, 0, 0, 0), Background = background, Foreground = foreground,
             BorderThickness = new Thickness(0), Cursor = Cursors.Hand, FocusVisualStyle = null,
-            Style = window.Resources["AdminButton"] as Style }; }
+            Style = window.Resources[style] as Style };
+        }
         private TextBox InputBox(double height)
         { return new TextBox { Height = height, Padding = new Thickness(9, 4, 9, 4), Background = input,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
@@ -524,6 +601,10 @@ namespace DesktopTodo
         private void SelectPeer(LanPeer peer)
         {
             if (ReferenceEquals(peer, selectedPeer)) return;
+            StopChangeConnection();
+            Version peerVersion;
+            legacyChangePeer = peer != null && Version.TryParse(peer.Version, out peerVersion) && peerVersion < new Version(1, 52);
+            changeNeeded = false; changeAuthFailed = false; changeFailures = 0; nextChangeAttempt = DateTime.MinValue;
             selectedPeer = peer; revision = -1; snapshot = null; deferredSnapshot = null; CloseEdit(); RenderRows();
             code.Text = peer == null ? "" : preferences.CodeFor(peer.InstanceId);
             remoteTitle.Text = peer == null ? "选择用户后查看待办" : peer.DisplayTitle + " 的待办";
@@ -590,6 +671,7 @@ namespace DesktopTodo
         private void RefreshRemote(bool announce)
         {
             if (working || UiDrag.IsActive || selectedPeer == null || String.IsNullOrWhiteSpace(code.Text)) return;
+            if (announce) { changeAuthFailed = false; nextChangeAttempt = DateTime.MinValue; }
             working = true; string access = code.Text.Trim(); LanPeer peer = selectedPeer;
             long knownRevision = !announce && snapshot != null ? revision + 1 : 0;
             if (announce) status.Text = "正在连接 " + peer.DisplayTitle + "…";
@@ -601,11 +683,14 @@ namespace DesktopTodo
                 {
                     if (disposed) return; working = false;
                     if (selectedPeer != peer) return;
-                    if (!response.Success) { status.Text = response.Error; snapshot = null; revision = -1; RenderRows(); return; }
+                    if (!response.Success) { status.Text = response.Error; changeNeeded = true; MarkChangeFailure(response.Error); return; }
                     if (preferences.CodeFor(peer.InstanceId) != access)
                     { preferences.Codes[peer.InstanceId] = access; try { preferences.Save(); } catch (Exception error) { RecordFailure("LAN preferences", error); } }
                     ApplySnapshot(response.Snapshot);
                     status.Text = "已连接 · 数据自动刷新";
+                    changeNeeded = false; changeFailures = 0;
+                    nextChangeAttempt = legacyChangePeer ? DateTime.UtcNow.AddSeconds(15) : DateTime.MinValue;
+                    MaintainChangeConnection();
                 });
             });
         }
@@ -639,9 +724,11 @@ namespace DesktopTodo
         internal void ApplySnapshotForTest(LanSnapshot value) { ApplySnapshot(value); }
         private void RenderRows()
         {
-            pendingRows.Children.Clear(); completedRows.Children.Clear();
-            string appearance = snapshot == null ? "" : snapshot.DisableGroups + ":" + String.Join("|", (snapshot.Groups ?? new List<LanGroupInfo>()).Select(g => g.Id + ":" + g.Name + ":" + g.Pinned));
-            if (appearance != rowAppearance) { rowCache.Clear(); rowAppearance = appearance; }
+            desiredPending = new List<UIElement>();
+            List<UIElement> desiredCompleted = new List<UIElement>();
+            virtualizeTasks = snapshot != null && snapshot.Tasks.Count(t => !t.Completed) > 100;
+            string appearance = snapshot == null ? "" : virtualizeTasks + ":" + snapshot.DisableGroups + ":" + String.Join("|", (snapshot.Groups ?? new List<LanGroupInfo>()).Select(g => g.Id + ":" + g.Name + ":" + g.Pinned));
+            if (appearance != rowAppearance) { rowCache.Clear(); headingCache.Clear(); rowAppearance = appearance; }
             List<LanTaskInfo> pending = snapshot == null ? new List<LanTaskInfo>() : OrderedPending(snapshot).ToList();
             List<LanTaskInfo> done = snapshot == null ? new List<LanTaskInfo>() : snapshot.Tasks.Where(task => task.Completed).OrderByDescending(task => task.CompletedAt).ToList();
             HashSet<string> visibleIds = new HashSet<string>(pending.Concat(completedExpanded ? done : Enumerable.Empty<LanTaskInfo>()).Select(t => t.Id));
@@ -655,7 +742,7 @@ namespace DesktopTodo
                 AppendRemoteGroup(members[""].ToList(), null, "未分组");
                 foreach (LanGroupInfo group in snapshot.Groups.Where(g => !g.Pinned)) AppendRemoteGroup(members[group.Id].ToList(), group.Id, group.Name);
             }
-            else foreach (LanTaskInfo task in pending) pendingRows.Children.Add(CachedTaskRow(task));
+            else foreach (LanTaskInfo task in pending) desiredPending.Add(CachedTaskRow(task));
             completedHeader.Text = "已完成（" + done.Count + "）";
             StackPanel completedLabel = new StackPanel { Orientation = Orientation.Horizontal };
             FrameworkElement chevron = UiGlyphs.Chevron(!completedExpanded); chevron.Margin = new Thickness(0, 0, 6, 0);
@@ -663,7 +750,10 @@ namespace DesktopTodo
             if (completedHeader.Parent is Panel) ((Panel)completedHeader.Parent).Children.Remove(completedHeader);
             completedLabel.Children.Add(completedHeader); completedToggle.Content = completedLabel;
             completedRows.Visibility = completedExpanded ? Visibility.Visible : Visibility.Collapsed;
-            if (completedExpanded) foreach (LanTaskInfo task in done) completedRows.Children.Add(CachedTaskRow(task));
+            if (completedExpanded) foreach (LanTaskInfo task in done) desiredCompleted.Add(CachedTaskRow(task));
+            TodoWindow.ReconcileRows(pendingRows, desiredPending);
+            TodoWindow.ReconcileRows(completedRows, desiredCompleted);
+            taskViewport.SetRows(pendingRows.Children.OfType<ViewportTaskRow>());
         }
         internal static IEnumerable<LanTaskInfo> OrderedPending(LanSnapshot data)
         {
@@ -674,7 +764,18 @@ namespace DesktopTodo
         }
         private void AppendRemoteGroup(List<LanTaskInfo> members, string id, string name)
         {
-            Grid heading = new Grid { Height = 27, Margin = new Thickness(0, pendingRows.Children.Count == 0 ? 0 : 8, 0, 3) };
+            if (members.Count == 0) return;
+            Grid heading;
+            if (headingCache.TryGetValue(id ?? "__ungrouped__", out heading))
+            {
+                heading.Margin = new Thickness(0, desiredPending.Count == 0 ? 0 : 8, 0, 3);
+                ((TextBlock)heading.Children[1]).Text = members.Count.ToString();
+                desiredPending.Add(heading);
+                foreach (LanTaskInfo task in members) desiredPending.Add(CachedTaskRow(task));
+                return;
+            }
+            heading = new Grid { Height = 27, Margin = new Thickness(0, desiredPending.Count == 0 ? 0 : 8, 0, 3) };
+            headingCache[id ?? "__ungrouped__"] = heading;
             heading.ColumnDefinitions.Add(new ColumnDefinition()); heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             heading.Children.Add(new TextBlock { Text = name, Foreground = muted, FontSize = 11, FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -687,7 +788,7 @@ namespace DesktopTodo
                 if (source != null) SendRequest(new LanRequest { Operation = "reorder", ItemId = source.Id, GroupId = id,
                     ExpectedRevisionPlusOne = revision + 1 }, null);
             }, null, true, delegate(object moving, bool after) { return RemoteGroupSlot(heading, (LanTaskInfo)moving); });
-            pendingRows.Children.Add(heading);
+            desiredPending.Add(heading);
             if (id != null)
             {
                 heading.Background = Brushes.Transparent; heading.Cursor = Cursors.SizeAll;
@@ -700,7 +801,7 @@ namespace DesktopTodo
                         return source != null && target != null && source.Pinned == target.Pinned;
                     });
             }
-            foreach (LanTaskInfo task in members) pendingRows.Children.Add(CachedTaskRow(task));
+            foreach (LanTaskInfo task in members) desiredPending.Add(CachedTaskRow(task));
         }
         private FrameworkElement CachedTaskRow(LanTaskInfo task)
         {
@@ -708,14 +809,44 @@ namespace DesktopTodo
                 ":" + task.ReminderIntervalMinutes + ":" + task.DailyReminderMinutesPlusOne + ":" + task.ReminderManaged;
             CachedRemoteRow cached;
             if (!rowCache.TryGetValue(task.Id, out cached) || cached.Signature != signature)
-            { cached = new CachedRemoteRow { Signature = signature, Row = TaskRow(task) }; rowCache[task.Id] = cached; }
+            {
+                FrameworkElement row;
+                if (virtualizeTasks && !task.Completed)
+                {
+                    Grid slot = new ViewportTaskRow(task, delegate { return (Grid)TaskRow(task, false); }, delegate(double width) { return EstimateRemoteHeight(task, width); });
+                    WireRemoteDrag(slot, task); row = slot;
+                }
+                else row = TaskRow(task);
+                cached = new CachedRemoteRow { Signature = signature, Row = row }; rowCache[task.Id] = cached;
+            }
             cached.Row.Tag = task; cached.Row.RenderTransform = Transform.Identity; cached.Row.Opacity = 1;
             // Event closures and drag payloads keep an equivalent immutable snapshot;
             // IDs, not object references, identify an item across network refreshes.
-            CheckBox check = ((Grid)cached.Row).Children.OfType<CheckBox>().Single(); check.IsChecked = task.Completed;
+            ViewportTaskRow virtualRow = cached.Row as ViewportTaskRow;
+            Grid body = virtualRow == null ? (Grid)cached.Row : virtualRow.Body;
+            if (body != null) body.Children.OfType<CheckBox>().Single().IsChecked = task.Completed;
             return cached.Row;
         }
-        private FrameworkElement TaskRow(LanTaskInfo task)
+        private double EstimateRemoteHeight(LanTaskInfo task, double width)
+        {
+            FormattedText formatted = new FormattedText(task.Text, System.Globalization.CultureInfo.CurrentUICulture, window.FlowDirection,
+                new Typeface(window.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), window.FontSize, Brushes.Black,
+                VisualTreeHelper.GetDpi(window).PixelsPerDip);
+            formatted.MaxTextWidth = Math.Max(1, width - 28 - 70 - 27 - 8);
+            return Math.Max(40, formatted.Height + 10) + 3;
+        }
+        private void WireRemoteDrag(Grid row, LanTaskInfo task)
+        {
+            if (task.Completed) return;
+            UiDrag.Source(row, task, "DeskTodo.RemoteTask");
+            UiDrag.Target(row, "DeskTodo.RemoteTask", delegate(object moving, bool after)
+            {
+                LanTaskInfo source = moving as LanTaskInfo;
+                if (source == null || source.Id == task.Id) return;
+                SendRequest(new LanRequest { Operation = "reorder", ItemId = source.Id, TargetId = task.Id, After = after, ExpectedRevisionPlusOne = revision + 1 }, null);
+            }, delegate(object moving) { LanTaskInfo source = moving as LanTaskInfo; return source != null && source.Id != task.Id && source.Pinned == task.Pinned; });
+        }
+        private FrameworkElement TaskRow(LanTaskInfo task, bool wireDrag = true)
         {
             Grid row = new Grid { Margin = new Thickness(0, 0, 0, 3), MinHeight = 40, Background = Brushes.Transparent,
                 Tag = task, Cursor = Cursors.Arrow };
@@ -739,22 +870,16 @@ namespace DesktopTodo
             TextBlock clock = new TextBlock { Text = time, Foreground = muted, FontSize = 10, VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 3, 0) };
             Grid.SetColumn(clock, 2); row.Children.Add(clock);
-            Button more = Button("⋮", Brushes.Transparent, muted); more.MinWidth = 0; more.Width = 25; more.Height = 29;
+            Button more = Button("", Brushes.Transparent, muted); more.Content = UiGlyphs.VerticalDots();
+            more.MinWidth = 0; more.Width = 25; more.Height = 29;
             more.Padding = new Thickness(0); more.Margin = new Thickness(0, 2, 0, 0);
-            more.Click += delegate { more.ContextMenu.IsOpen = true; };
-            more.ContextMenu = TaskMenu(task); row.ContextMenu = more.ContextMenu;
-            more.ContextMenu.PlacementTarget = more; more.ContextMenu.Placement = PlacementMode.Left;
+            System.Windows.Automation.AutomationProperties.SetName(more, "待办操作");
+            ContextMenu menu = TaskMenu(task);
+            menu.PlacementTarget = more; menu.Placement = PlacementMode.Left;
+            UiInteraction.BindDropdownMenu(more, menu); row.ContextMenu = menu;
+            more.Click += delegate { menu.IsOpen = !menu.IsOpen; };
             Grid.SetColumn(more, 3); row.Children.Add(more);
-            if (!task.Completed)
-            {
-                UiDrag.Source(row, task, "DeskTodo.RemoteTask");
-                UiDrag.Target(row, "DeskTodo.RemoteTask", delegate(object moving, bool after)
-                {
-                    LanTaskInfo source = moving as LanTaskInfo;
-                    if (source == null || source.Id == task.Id) return;
-                    SendRequest(new LanRequest { Operation = "reorder", ItemId = source.Id, TargetId = task.Id, After = after, ExpectedRevisionPlusOne = revision + 1 }, null);
-                }, delegate(object moving) { LanTaskInfo source = moving as LanTaskInfo; return source != null && source.Id != task.Id && source.Pinned == task.Pinned; });
-            }
+            if (wireDrag) WireRemoteDrag(row, task);
             return row;
         }
         private UiDrag.Slot RemoteGroupSlot(FrameworkElement heading, LanTaskInfo moving)
@@ -847,6 +972,7 @@ namespace DesktopTodo
                     ApplySnapshot(response.Snapshot);
                     if (success != null) success();
                     status.Text = "修改已同步到 " + peer.DisplayTitle;
+                    MaintainChangeConnection();
                 });
             });
         }
@@ -864,6 +990,8 @@ namespace DesktopTodo
         public void Dispose()
         {
             if (disposed) return; disposed = true; refreshTimer.Stop();
+            StopChangeConnection();
+            if (taskViewport != null) taskViewport.Dispose();
             if (reminderDialog != null) reminderDialog.Close();
             try { if (window.IsVisible) window.Close(); } catch { }
         }

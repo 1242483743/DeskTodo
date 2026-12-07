@@ -3,10 +3,28 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Markup;
 using System.Windows.Media.Imaging;
 
 namespace DesktopTodo
 {
+    public sealed class SharedControlStyles : ResourceDictionary
+    {
+        [ThreadStatic] private static ResourceDictionary templates;
+
+        public SharedControlStyles()
+        {
+            if (templates == null)
+            {
+                Assembly assembly = Assembly.GetExecutingAssembly();
+                using (Stream stream = assembly.GetManifestResourceStream("DesktopTodo.SharedControlStyles.xaml"))
+                using (var reader = new StreamReader(stream))
+                    templates = (ResourceDictionary)XamlReader.Parse(reader.ReadToEnd().Replace("assembly=DeskTodo", "assembly=" + assembly.GetName().Name));
+            }
+            MergedDictionaries.Add(templates);
+        }
+    }
+
     internal static class UiAssets
     {
         private static BitmapSource internalIcon;
@@ -22,6 +40,9 @@ namespace DesktopTodo
                 {
                     if (stream == null) throw new InvalidOperationException("找不到悬浮图标资源。");
                     BitmapImage image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
+                    // The bubble is 62 DIP. Retain a generous high-DPI source without
+                    // keeping the supplied 1254px canvas and its pixel scan in RAM.
+                    image.DecodePixelWidth = 768;
                     image.StreamSource = stream; image.EndInit(); image.Freeze();
                     FormatConvertedBitmap converted = new FormatConvertedBitmap(image, System.Windows.Media.PixelFormats.Bgra32, null, 0);
                     int stride = image.PixelWidth * 4; byte[] pixels = new byte[stride * image.PixelHeight];
@@ -73,6 +94,10 @@ namespace DesktopTodo
                     BitmapImage bitmap = new BitmapImage();
                     bitmap.BeginInit();
                     bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    // Decode to the UI's size class, not the artwork's full canvas.
+                    // After cropping this still supplies >300px for the small header
+                    // and reminder icon, including high-DPI/content scaling.
+                    bitmap.DecodePixelWidth = 384;
                     bitmap.CreateOptions = BitmapCreateOptions.PreservePixelFormat;
                     bitmap.StreamSource = stream;
                     bitmap.EndInit();

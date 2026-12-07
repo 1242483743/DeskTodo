@@ -44,6 +44,7 @@ namespace DeskTodoSetup
                     InstallService worker = new InstallService(paths, new UserRegistration(paths));
                     worker.AddStartMenu = Value(args, "--start-menu") == "1";
                     worker.AddDesktop = Value(args, "--desktop") == "1";
+                    worker.PortableUpdate = Array.IndexOf(args, "--portable-update") >= 0;
                     string result = Value(args, "--result");
                     try { if (Array.IndexOf(args, "--uninstall") >= 0) worker.Uninstall(); else worker.Install(); File.WriteAllText(result, "OK", Encoding.UTF8); return 0; }
                     catch (Exception e) { File.WriteAllText(result, e.Message, Encoding.UTF8); return 1; }
@@ -65,6 +66,8 @@ namespace DeskTodoSetup
                     if (!acquired) { MessageBox.Show("另一项 DeskTodo 安装或卸载正在进行，请稍后再试。", "DeskTodo"); return 1; }
                     try
                     {
+                        if (Array.IndexOf(args, "--auto-update") >= 0)
+                            return ApplyAutomaticUpdate(paths, args);
                         Application app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                         SetupUi ui = new SetupUi(new InstallService(paths, new UserRegistration(paths)), uninstall, selected == null);
                         app.Run(ui.Window); return 0;
@@ -73,6 +76,44 @@ namespace DeskTodoSetup
                 }
             }
             catch (Exception e) { MessageBox.Show(e.Message, "DeskTodo 安装未完成", MessageBoxButton.OK, MessageBoxImage.Warning); return 1; }
+        }
+        private static int ApplyAutomaticUpdate(InstallPaths paths, string[] args)
+        {
+            int parentId;
+            if (!Int32.TryParse(Value(args, "--wait-pid"), out parentId) || parentId <= 0)
+                throw new ArgumentException("更新缺少有效的等待进程。");
+            Process parent = null;
+            try { parent = Process.GetProcessById(parentId); } catch (ArgumentException) { }
+            if (parent != null)
+            {
+                using (parent)
+                {
+                    try
+                    {
+                        if (!parent.HasExited && !String.Equals(Path.GetFullPath(parent.MainModule.FileName), Path.GetFullPath(paths.App), StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("等待更新的程序与安装目录不一致。");
+                    }
+                    catch (InvalidOperationException) { if (!parent.HasExited) throw; }
+                    catch (System.ComponentModel.Win32Exception) { if (!parent.HasExited) throw; }
+                    if (!parent.WaitForExit(30000)) throw new IOException("旧版尚未完成保存并退出，更新已停止。");
+                }
+            }
+            string data = Value(args, "--data-dir");
+            if (data != null) paths.Data = Path.GetFullPath(data);
+            paths.Validate();
+            InstallService service = new InstallService(paths, new UserRegistration(paths));
+            service.PortableUpdate = Array.IndexOf(args, "--portable-update") >= 0;
+            service.AddStartMenu = InstallService.IsOwnShortcut(paths.MenuLink, paths.App);
+            service.AddDesktop = InstallService.IsOwnShortcut(paths.DesktopLink, paths.App);
+            string restartArgs = "--data-dir " + Quote(paths.Data) + (Array.IndexOf(args, "--windowed") >= 0 ? " --windowed" : "");
+            try { service.Apply(false).GetAwaiter().GetResult(); }
+            catch
+            {
+                if (File.Exists(paths.App)) Process.Start(new ProcessStartInfo(paths.App, restartArgs) { UseShellExecute = true, WorkingDirectory = paths.Directory });
+                throw;
+            }
+            Process.Start(new ProcessStartInfo(paths.App, restartArgs) { UseShellExecute = true, WorkingDirectory = paths.Directory });
+            return 0;
         }
         internal static string Value(string[] args, string key) { int at = Array.IndexOf(args, key); return at >= 0 && at + 1 < args.Length ? args[at + 1] : null; }
         internal static string Quote(string value) { return "\"" + value.Replace("\"", "").TrimEnd('\\') + "\""; }
@@ -207,6 +248,7 @@ namespace DeskTodoSetup
         private readonly IRegistration registration;
         internal bool FailAfterFilesForTest;
         internal bool AddStartMenu = true, AddDesktop;
+        internal bool PortableUpdate;
         internal InstallService(InstallPaths paths, IRegistration registration) { Paths = paths; this.registration = registration; }
         internal bool FindExistingInstallation()
         {
@@ -252,6 +294,7 @@ namespace DeskTodoSetup
         internal void Install()
         {
             Paths.Validate(); StopRunningInstance();
+            if (PortableUpdate) { InstallPortable(); return; }
             // Read and verify embedded payloads before touching existing installation.
             byte[][] payload = { SetupProgram.Resource("App"), SetupProgram.Resource("Config"), SetupProgram.Resource("Readme"), File.ReadAllBytes(SetupProgram.SelfPath), SetupProgram.Resource("Icon") };
             if (payload[0].Length < 2 || payload[0][0] != 'M' || payload[0][1] != 'Z') throw new IOException("安装包中的程序无效。");
@@ -270,6 +313,33 @@ namespace DeskTodoSetup
             }
             catch { Rollback(previous, snapshot); throw; }
         }
+        private void InstallPortable()
+        {
+            string[] names = { "DeskTodo.exe", "DeskTodo.exe.config", "使用说明.md" };
+            byte[][] contents = { SetupProgram.Resource("App"), SetupProgram.Resource("Config"), SetupProgram.Resource("Readme") };
+            Dictionary<string, byte[]> previous = new Dictionary<string, byte[]>();
+            foreach (string name in names)
+            {
+                string path = Path.Combine(Paths.Directory, name);
+                previous[path] = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            }
+            try
+            {
+                Directory.CreateDirectory(Paths.Directory);
+                for (int i = 0; i < names.Length; i++)
+                {
+                    WriteAtomic(Path.Combine(Paths.Directory, names[i]), contents[i]);
+                    if (FailAfterFilesForTest) throw new IOException("模拟免安装更新写入失败");
+                }
+            }
+            catch
+            {
+                foreach (KeyValuePair<string, byte[]> file in previous)
+                    if (file.Value == null) { if (File.Exists(file.Key)) File.Delete(file.Key); }
+                    else WriteAtomic(file.Key, file.Value);
+                throw;
+            }
+        }
         private void SetShortcut(string link, bool enabled, string previousApp)
         {
             if (enabled) CreateShortcut(link, Paths.App, Paths.ShellIcon);
@@ -277,7 +347,7 @@ namespace DeskTodoSetup
         }
         internal string WorkerArguments(bool uninstall, string result)
         {
-            return "--apply " + (uninstall ? "--uninstall " : "") + "--install-dir " + SetupProgram.Quote(Paths.Directory) +
+            return "--apply " + (uninstall ? "--uninstall " : "") + (PortableUpdate ? "--portable-update " : "") + "--install-dir " + SetupProgram.Quote(Paths.Directory) +
                 " --start-menu-dir " + SetupProgram.Quote(Paths.StartMenu) + " --desktop-dir " + SetupProgram.Quote(Paths.Desktop) +
                 " --data-dir " + SetupProgram.Quote(Paths.Data) + " --user-sid " + Paths.UserSid +
                 " --start-menu " + (AddStartMenu ? "1" : "0") + " --desktop " + (AddDesktop ? "1" : "0") + " --result " + SetupProgram.Quote(result);
@@ -399,17 +469,18 @@ namespace DeskTodoSetup
             }
             using (System.Drawing.Icon icon = System.Drawing.Icon.ExtractAssociatedIcon(SetupProgram.SelfPath)) Window.Icon = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
             Control<TextBox>("InstallPath").Text = service.Paths.Directory;
-            Control<TextBlock>("Subtitle").Text = "桌面上的简约待办 · v" + SetupProgram.Version;
+            Control<TextBlock>("Subtitle").Text = "v" + SetupProgram.Version;
             Control<TextBlock>("DataNote").Visibility = Visibility.Collapsed;
             if (upgrading)
             {
                 Control<TextBlock>("Heading").Text = "更新 DeskTodo";
-                Control<TextBlock>("Description").Text = "已检测到安装版本，将在原位置覆盖更新。";
+                Window.Title = "DeskTodo 更新";
                 Control<TextBox>("InstallPath").IsReadOnly = true;
                 Control<Button>("Browse").Visibility = Visibility.Collapsed;
                 Control<CheckBox>("StartMenuShortcut").IsChecked = InstallService.IsOwnShortcut(service.Paths.MenuLink, service.Paths.App);
                 Control<CheckBox>("DesktopShortcut").IsChecked = InstallService.IsOwnShortcut(service.Paths.DesktopLink, service.Paths.App);
             }
+            if (!uninstall) SetPage(0);
             if (uninstall)
             {
                 Window.Title = "DeskTodo 卸载"; Control<TextBlock>("Heading").Text = "卸载 DeskTodo";
@@ -443,7 +514,12 @@ namespace DeskTodoSetup
                     }
                     Window.Close();
                 }
-                catch (Exception e) { Control<TextBlock>("Status").Text = "无法完成：" + e.Message + "。可取消勾选启动或快捷方式后重试。"; }
+                catch (Exception e)
+                {
+                    TextBlock status = Control<TextBlock>("Status");
+                    status.Text = "无法启动 DeskTodo：" + e.Message + "。可取消勾选后完成。";
+                    status.Visibility = Visibility.Visible;
+                }
                 return;
             }
             if (!uninstall && page == 0)
@@ -471,6 +547,7 @@ namespace DeskTodoSetup
             page = next;
             Control<StackPanel>("LocationPage").Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
             Control<StackPanel>("ShortcutPage").Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
+            Control<TextBlock>("Description").Text = upgrading && page == 0 ? "将在原安装位置覆盖更新。" : String.Empty;
             Control<Button>("Back").Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
             Control<Button>("Primary").Content = page == 0 ? "下一步" : upgrading ? "覆盖更新" : "安装";
             Control<TextBlock>("Status").Text = "";
@@ -478,10 +555,12 @@ namespace DeskTodoSetup
         internal void ShowSuccess()
         {
             finished = true; Control<TextBlock>("Heading").Text = uninstall ? "已卸载 DeskTodo" : upgrading ? "更新完成" : "安装完成";
-            Control<TextBlock>("Description").Text = uninstall ? "程序已移除，你的待办和备份仍然保留。重新安装后可继续使用。" : "DeskTodo 已准备就绪。";
+            Control<TextBlock>("Description").Text = String.Empty;
+            Control<Grid>("FinishSummary").Visibility = Visibility.Visible;
+            Control<TextBlock>("FinishMessage").Text = uninstall ? "程序已移除。你的待办和备份仍然保留。" : "DeskTodo 已准备就绪。";
             Control<StackPanel>("LocationPage").Visibility = Visibility.Collapsed; Control<StackPanel>("ShortcutPage").Visibility = Visibility.Collapsed;
             Control<Button>("Back").Visibility = Visibility.Collapsed;
-            Control<TextBlock>("Status").Text = uninstall ? "卸载完成" : "DeskTodo v" + SetupProgram.Version + " 已安装";
+            Control<TextBlock>("Status").Visibility = Visibility.Collapsed;
             Control<Button>("Primary").Content = "完成"; Control<Button>("Cancel").Visibility = Visibility.Collapsed;
             if (!uninstall) Control<StackPanel>("FinishOptions").Visibility = Visibility.Visible;
         }
@@ -536,11 +615,26 @@ namespace DeskTodoSetup
                     upgradeUi.Control<CheckBox>("DesktopShortcut").IsChecked == true &&
                     upgradeUi.Control<CheckBox>("StartMenuShortcut").IsChecked != true,
                     "检测已有安装并锁定原路径，继承既有快捷方式选择");
+                Render(upgradeUi.Window, Path.Combine(output, "setup-upgrade.png"));
+                Size upgradeSize = upgradeUi.Window.RenderSize;
+                double upgradeButtonTop = FooterButtonTop(upgradeUi);
                 upgradeUi.Control<Button>("Primary").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Check(upgradeUi.Control<Button>("Primary").Content.ToString() == "覆盖更新", "已有安装第二页显示覆盖更新按钮");
-                Render(upgradeUi.Window, Path.Combine(output, "setup-upgrade.png"));
+                Render(upgradeUi.Window, Path.Combine(output, "setup-upgrade-options.png"));
+                Check(upgradeUi.Window.RenderSize == upgradeSize && Math.Abs(FooterButtonTop(upgradeUi) - upgradeButtonTop) < .5,
+                    "覆盖更新切到快捷方式页时窗口尺寸和底部按钮位置一致");
+                upgradeUi.Control<Button>("Primary").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                WaitForCompletion(upgradeUi, app);
+                Render(upgradeUi.Window, Path.Combine(output, "setup-upgrade-finished.png"));
+                Check(upgradeUi.Control<TextBlock>("Heading").Text == "更新完成" && upgradeUi.Window.RenderSize == upgradeSize &&
+                    Math.Abs(FooterButtonTop(upgradeUi) - upgradeButtonTop) < .5 &&
+                    upgradeUi.Control<CheckBox>("LaunchApp").ActualHeight > 0 && upgradeUi.Control<Button>("Primary").ActualHeight > 0 &&
+                    upgradeUi.Control<StackPanel>("FinishOptions").Visibility == Visibility.Visible,
+                    "实际覆盖更新后完成页保持原尺寸和底部按钮位置，显示启动选项");
                 upgradeUi.Window.Close();
                 SetupUi ui = new SetupUi(service, false); Render(ui.Window, Path.Combine(output, "setup.png"));
+                Size installSize = ui.Window.RenderSize;
+                double installButtonTop = FooterButtonTop(ui);
                 Check(InstallPaths.Same(InstallPaths.ForCurrentUser().Directory, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DeskTodo")), "默认安装到 64 位 Program Files 的 DeskTodo 文件夹");
                 Check(ui.Control<StackPanel>("LocationPage").Visibility == Visibility.Visible && ui.Control<Button>("Primary").Content.ToString() == "下一步" &&
                     !ui.Control<TextBox>("InstallPath").IsReadOnly && ui.Control<TextBlock>("Description").Text == "", "第一页可编辑安装位置，删除原默认添加开始菜单的说明行");
@@ -572,13 +666,7 @@ namespace DeskTodoSetup
                 ui.Control<Button>("Primary").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Check(paths.Directory == chosen, "自定义含空格和中文的路径确实传给安装服务");
                 ui.Control<Button>("Primary").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                DateTime installedDeadline = DateTime.UtcNow.AddSeconds(12);
-                while (ui.Control<StackPanel>("FinishOptions").Visibility != Visibility.Visible && DateTime.UtcNow < installedDeadline)
-                {
-                    System.Windows.Threading.DispatcherFrame frame = new System.Windows.Threading.DispatcherFrame();
-                    app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(delegate { frame.Continue = false; }));
-                    System.Windows.Threading.Dispatcher.PushFrame(frame); Thread.Sleep(20);
-                }
+                WaitForCompletion(ui, app);
                 Check(ui.Control<StackPanel>("FinishOptions").Visibility == Visibility.Visible, "实际安装按钮异步执行文件和 COM 快捷方式操作后进入完成页：" + ui.Control<TextBlock>("Status").Text);
                 Check(InstallService.FileNames.All(name => File.Exists(Path.Combine(paths.Directory, name))), "安装到独立程序目录，包含卸载入口");
                 Check(File.ReadAllBytes(paths.App).SequenceEqual(SetupProgram.Resource("App")), "安装后的程序逐字节匹配安装包载荷");
@@ -588,8 +676,11 @@ namespace DeskTodoSetup
                 CheckShellIcon(paths.MenuLink, "开始菜单");
                 Check(!File.Exists(paths.DesktopLink) && registration.Registered, "未选择桌面快捷方式时不创建，安装注册接口已执行（模拟注册表）");
                 Check(File.ReadAllText(data) == "existing todo data", "安装保留已有待办数据");
-                ui.ShowSuccess(); Render(ui.Window, Path.Combine(output, "setup-finished.png"));
-                Check(ui.Control<StackPanel>("FinishOptions").Visibility == Visibility.Visible && ui.Control<StackPanel>("ShortcutPage").Visibility == Visibility.Collapsed && ui.Control<Button>("Primary").Content.ToString() == "完成", "完成页面只保留启动选项，快捷方式已在第二页处理");
+                Render(ui.Window, Path.Combine(output, "setup-finished.png"));
+                Check(ui.Control<StackPanel>("FinishOptions").Visibility == Visibility.Visible &&
+                    ui.Control<StackPanel>("ShortcutPage").Visibility == Visibility.Collapsed &&
+                    ui.Control<Button>("Primary").Content.ToString() == "完成" && ui.Window.RenderSize == installSize &&
+                    Math.Abs(FooterButtonTop(ui) - installButtonTop) < .5, "首次安装完成页保持原尺寸和底部按钮位置");
                 service.SetDesktopShortcut(true); Check(InstallService.IsOwnShortcut(paths.DesktopLink, paths.App), "选中后创建桌面快捷方式（测试目录）");
                 Check(ShortcutIcon(paths.DesktopLink) == paths.ShellIcon + ",0", "桌面快捷方式明确引用本版透明图标");
                 CheckShellIcon(paths.DesktopLink, "桌面");
@@ -678,6 +769,19 @@ namespace DeskTodoSetup
             }
             finally { DestroyIcon(info.Icon); }
         }
+        private static void WaitForCompletion(SetupUi ui, Application app)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(12);
+            while (ui.Control<Grid>("FinishSummary").Visibility != Visibility.Visible && DateTime.UtcNow < deadline)
+            {
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(delegate { frame.Continue = false; }));
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                Thread.Sleep(20);
+            }
+        }
+        private static double FooterButtonTop(SetupUi ui)
+        { return ui.Control<Button>("Primary").TranslatePoint(new Point(), (UIElement)ui.Window.Content).Y; }
         private static void Render(Window window, string path)
         {
             window.ShowInTaskbar = false; window.Show(); window.UpdateLayout();
