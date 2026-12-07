@@ -1,8 +1,8 @@
 <p align="center"><img src="图标/待办软件内图标.png" width="76" alt="DeskTodo 图标"></p>
 <h1 align="center">DeskTodo</h1>
 <p align="center">一张安静留在桌面上的待办卡片。把事情记下来，按自己的节奏完成。</p>
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.50">GitHub 下载版 v1.50</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.50/DeskTodo-Setup-v1.50.exe">下载安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.50/DeskTodo-v1.50.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a></p>
+<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.78">GitHub 下载版 v1.78</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
+<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-Setup-v1.78.exe">下载安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-v1.78.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a></p>
 
 ## 界面实拍 · v1.78
 
@@ -16,7 +16,7 @@ DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上�
 
 <p align="center"><a href="docs/media/v1.78/completed.png">查看完成状态截图</a> · <a href="docs/media/v1.78/settings.png">查看设置界面截图</a></p>
 
-> 截图与动图来自 Windows 上运行的 **v1.78**，使用独立演示数据，不含个人待办。此仓库的 [GitHub 下载版本](https://github.com/1242483743/DeskTodo/releases/latest)目前仍是 **v1.50**，界面会与演示有所不同。
+> 截图与动图来自 Windows 上运行的 **v1.78**，使用独立演示数据，不含个人待办。当前 [GitHub 安装版和便携版](https://github.com/1242483743/DeskTodo/releases/tag/v1.78)也均为 **v1.78**。
 
 ## 能做什么
 
@@ -36,7 +36,7 @@ DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上�
 <p align="center"><img src="docs/images/settings-overview.png" width="330" alt="v1.50 设置分类总览"> <img src="docs/images/settings-theme.png" width="330" alt="v1.50 外观、主题颜色和透明度设置"></p>
 <p align="center">设置分类与主题偏好</p>
 
-## v1.50 更新重点
+## 历史版本：v1.50 更新记录
 
 - **TUN 与局域网共存**：按每个可用局域网网卡分别发送搜索并重试，不再依赖默认广播路由；发现回复及后续连接使用匹配的局域网接口。
 - **不改代理或系统配置**：过滤常见 fake-IP/未连接地址，保留原有管理口令和协议。若代理严格路由阻止局域网，仍需在代理中允许局域网直连，软件不会绕过其拦截策略。
@@ -51,9 +51,9 @@ DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上�
 
 | 下载文件 | 用途 |
 | --- | --- |
-| [DeskTodo-Setup-v1.50.exe](https://github.com/1242483743/DeskTodo/releases/download/v1.50/DeskTodo-Setup-v1.50.exe) | 推荐：带安装向导、开始菜单及可选桌面快捷方式 |
-| [DeskTodo-v1.50.zip](https://github.com/1242483743/DeskTodo/releases/download/v1.50/DeskTodo-v1.50.zip) | 免安装：完整解压后运行 `DeskTodo.exe`，保留旁边的配置文件 |
-| [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.50/SHA256SUMS.txt) | 核对安装包和免安装包是否下载完整 |
+| [DeskTodo-Setup-v1.78.exe](https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-Setup-v1.78.exe) | 推荐：带安装向导、开始菜单及可选桌面快捷方式 |
+| [DeskTodo-v1.78.zip](https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-v1.78.zip) | 免安装：完整解压后运行 `DeskTodo.exe`，保留旁边的配置文件 |
+| [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.78/SHA256SUMS.txt) | 核对安装包和免安装包是否下载完整 |
 
 系统要求：Windows 10 / 11 **64 位**，.NET Framework **4.8**。
 
