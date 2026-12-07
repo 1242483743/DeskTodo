@@ -1,15 +1,22 @@
 <p align="center"><img src="图标/待办软件内图标.png" width="76" alt="DeskTodo 图标"></p>
 <h1 align="center">DeskTodo</h1>
 <p align="center">一张安静留在桌面上的待办卡片。把事情记下来，按自己的节奏完成。</p>
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.50">v1.50</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
+<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.50">GitHub 下载版 v1.50</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
 <p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.50/DeskTodo-Setup-v1.50.exe">下载安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.50/DeskTodo-v1.50.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a></p>
 
-## 界面预览
+## 界面实拍 · v1.78
 
-保留简洁的卡片框架，用细线控件、低饱和配色和统一的文字对齐，让待办清单更耐看。
+DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上，不用先打开一个大窗口：直接新增、按组整理、勾选完成，也可以给单条待办设提醒。
 
-<p align="center"><img src="docs/images/main-light.png" width="330" alt="v1.50 浅色主页：分组、搜索和完成进度"> <img src="docs/images/main-dark.png" width="330" alt="v1.50 深色主页：相同布局与石墨深色主题"></p>
-<p align="center">浅色与深色主页 · 截图来自 v1.50 独立演示数据，不含个人待办</p>
+<p align="center"><img src="docs/media/v1.78/main-light.png" width="285" alt="DeskTodo v1.78 浅色主页：按工作和生活分组"> <img src="docs/media/v1.78/main-dark.png" width="285" alt="DeskTodo v1.78 深色主页：同一份演示清单"></p>
+
+### 实际操作：新增待办 → 勾选完成 → 查看已完成
+
+<p align="center"><img src="docs/media/v1.78/quick-demo.gif" width="330" alt="录屏：新增一条待办，勾选另一条待办，再展开已完成列表"></p>
+
+<p align="center"><a href="docs/media/v1.78/completed.png">查看完成状态截图</a> · <a href="docs/media/v1.78/settings.png">查看设置界面截图</a></p>
+
+> 截图与动图来自 Windows 上运行的 **v1.78**，使用独立演示数据，不含个人待办。此仓库的 [GitHub 下载版本](https://github.com/1242483743/DeskTodo/releases/latest)目前仍是 **v1.50**，界面会与演示有所不同。
 
 ## 能做什么
 
@@ -89,7 +96,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-setup.ps1 -AppDi
 src/                    应用源码、WPF 界面与自检
 installer/              安装器源码与界面
 图标/                   程序和软件内图标资源
-docs/images/            演示截图
+docs/images/            v1.50 演示截图
+docs/media/v1.78/       v1.78 界面实拍与操作演示
 build.ps1               编译应用
 build-setup.ps1         构建安装包
 build-icon.ps1          导出多尺寸透明 ICO
