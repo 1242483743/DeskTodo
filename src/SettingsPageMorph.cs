@@ -169,8 +169,8 @@ namespace DesktopTodo
                     bounds.Y = Lerp(from.Bounds.Y, to.Bounds.Y, across);
                     bounds.Width = Lerp(from.Bounds.Width, to.Bounds.Width, across);
                 }
-                double headerProgress = Opening ? Stage(time, .23, .50) : Stage(time, .06, .58);
-                double listProgress = Opening ? Stage(time, .32, .73) : Stage(time, 0, .44);
+                double headerProgress = Opening ? Stage(time, .17, .46) : Stage(time, .06, .58);
+                double listProgress = Opening ? Stage(time, .27, .69) : Stage(time, 0, .44);
                 double cover = Math.Max(0, Math.Min(1, (PageOrigin.X - bounds.Left) / 5));
                 float tint = (float)Smooth(time);
                 Color color = to.Color == from.Color ? to.Color : from.Color + (to.Color - from.Color) * tint;

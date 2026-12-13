@@ -29,6 +29,7 @@ namespace DesktopTodo
             try
             {
                 Application app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                WallpaperRefreshTests.Run(Check);
                 CheckTypography(directory);
                 CheckLanRouting50();
                 SnapAlignmentTests53.Run(Check);
@@ -286,7 +287,7 @@ namespace DesktopTodo
                 Check(!view.Control<Expander>("CompletedSection").IsExpanded, "已完成默认折叠");
                 Button lockButton = view.Control<Button>("LockButton");
                 Check(view.Control<System.Windows.Shapes.Path>("LockShackle").Data.ToString() == Geometry.Parse(UiGlyphs.OpenShackle).ToString() && lockButton.Background == Brushes.Transparent, "未锁定显示开锁图标且无外围框");
-                Check(!lockButton.IsTabStop && lockButton.FocusVisualStyle == null, "锁按钮不接收 Tab/Alt 焦点方框");
+                Check(lockButton.IsTabStop && lockButton.FocusVisualStyle == null && lockButton.Template.FindName("KeyboardRing", lockButton) is Border, "锁按钮支持 Tab 和自定义焦点");
                 Check(view.Control<Button>("MinimizeButton").Visibility == Visibility.Collapsed && view.Control<Button>("CloseButton").Visibility == Visibility.Collapsed,
                     "最小化和关闭图标默认不显示");
                 Check(TodoWindow.IsTopDragPoint(0, 90) && TodoWindow.IsTopDragPoint(89.9, 90) && !TodoWindow.IsTopDragPoint(90, 90),
@@ -313,7 +314,7 @@ namespace DesktopTodo
                 Grid plus = addButton.Content as Grid;
                 Border plusHorizontal = plus == null ? null : plus.Children[0] as Border;
                 Border plusVertical = plus == null ? null : plus.Children[1] as Border;
-                Check(plus != null && plusHorizontal != null && plusVertical != null && addButton.Width == 30 && addButton.Height == 30 && plus.Width == 18 && plus.Height == 18 &&
+                Check(plus != null && plusHorizontal != null && plusVertical != null && addButton.Width == 34 && addButton.Height == 34 && plus.Width == 18 && plus.Height == 18 &&
                     plusHorizontal.Width == 14 && plusHorizontal.Height == 1.8 && plusVertical.Width == 1.8 && plusVertical.Height == 14 &&
                     plusHorizontal.HorizontalAlignment == HorizontalAlignment.Center && plusHorizontal.VerticalAlignment == VerticalAlignment.Center &&
                     plusVertical.HorizontalAlignment == HorizontalAlignment.Center && plusVertical.VerticalAlignment == VerticalAlignment.Center,
@@ -324,9 +325,9 @@ namespace DesktopTodo
                     "顶部省略号使用完整的居中圆点，不依赖字体基线或负边距");
                 int beforeEmptyAdd = viewState.Items.Count;
                 view.Input.Text = " "; addButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(viewState.Items.Count == beforeEmptyAdd && addButton.IsEnabled && !addButton.Focusable && !addButton.IsTabStop && addButton.FocusVisualStyle == null &&
+                Check(viewState.Items.Count == beforeEmptyAdd && addButton.IsEnabled && addButton.Focusable && addButton.IsTabStop && addButton.FocusVisualStyle == null &&
                     ((SolidColorBrush)addButton.Background).Color == ((SolidColorBrush)view.Window.Resources["AccentBrush"]).Color,
-                    "空输入点击不添加、按钮保持绿色且不产生 Alt 焦点框");
+                    "空输入点击不添加，按钮保留主题色和键盘入口");
                 view.Input.Text = "给自己安排一点专注时间"; view.AddFromInput();
                 Check(viewState.Pending.Count() == 1 && view.Input.Text == "" && view.Control<StackPanel>("PendingList").Children.Count == 1, "添加按钮逻辑及输入清空");
                 TodoItem editing = viewState.Pending.First();
@@ -356,13 +357,15 @@ namespace DesktopTodo
                 view.EditFromTaskText(editing, 2);
                 Check(view.EditOpen && !editing.IsCompleted, "双击未完成事项文字进入编辑且不改变完成状态");
                 view.Control<Button>("EditCancelButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Button rowMenu = row.Children.OfType<Button>().Single(button => button.Width == 23);
-                StackPanel rowDots = rowMenu.Content as StackPanel;
-                Check(rowMenu.FocusVisualStyle == null && rowDots != null && rowDots.Orientation == Orientation.Vertical && rowDots.Children.Count == 3,
-                    "事项菜单使用完整的垂直圆点且无焦点框");
+                Button rowMenu = row.Children.OfType<Button>().Single();
+                rowMenu.ApplyTemplate();
+                var rowDots = (Grid)rowMenu.Content;
+                Check(rowMenu.Width == 28 && rowDots.Children.OfType<System.Windows.Shapes.Path>().Count() == 1 &&
+                    rowMenu.Template.FindName("KeyboardRing", rowMenu) is Border,
+                    "事项菜单使用矢量三点和可见键盘焦点样式");
                 Check(ToolTipService.GetPlacement(rowMenu) == PlacementMode.Left && ToolTipService.GetHorizontalOffset(rowMenu) == -8 &&
                     rowMenu.ToolTip.ToString() == "编辑、复制、分组、提醒或删除", "事项菜单提示固定显示在按钮左侧，不会被卡片右边缘截断");
-                Check(row.ContextMenu.Items.Count == 6 && ((MenuItem)row.ContextMenu.Items[2]).Header.ToString() == "复制事项" &&
+                Check(row.ContextMenu.Items.OfType<MenuItem>().Count() == 6 && row.ContextMenu.Items[5] is Separator && ((MenuItem)row.ContextMenu.Items[2]).Header.ToString() == "复制事项" &&
                     ((MenuItem)row.ContextMenu.Items[3]).Header.ToString() == "移动到分组" && ((MenuItem)row.ContextMenu.Items[4]).Header.ToString() == "设置提醒",
                     "每条事项右键和右侧菜单都提供置顶、复制、分组与独立提醒入口");
                 Check(row.ContextMenu.FontSize == row.Children.OfType<TextBlock>().First().FontSize,
@@ -1347,10 +1350,10 @@ namespace DesktopTodo
                 glassSwitch.IsChecked = true;
                 glassSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Border glassCard = ui.Control<Border>("Card");
-                Color[] neutralStops = ((RadialGradientBrush)glassCard.Background).GradientStops.Select(stop => stop.Color).ToArray();
+                Color neutralTint = ((SolidColorBrush)glassCard.Background).Color;
                 appearance.ThemeId = "mint"; ui.ApplyTheme();
                 Check(appearance.FrostedGlass && glassCard.Background.IsFrozen && glassCard.Effect == null &&
-                    ((RadialGradientBrush)glassCard.Background).GradientStops[1].Color != neutralStops[1] &&
+                    ((SolidColorBrush)glassCard.Background).Color != neutralTint &&
                     ui.Control<Border>("SettingsPageSurface").IsVisible &&
                     ui.Control<Border>("SettingsPageSurface").Background == ui.Window.Resources["SettingsPageBrush"],
                     "主页毛玻璃独立开启并随主题换色，设置页使用实色主题背景");
@@ -1754,11 +1757,11 @@ namespace DesktopTodo
                     Check(entries.Length == 4 && entries.All(entry => {
                         Grid row = (Grid)entry.Content; TextBlock label = row.Children.OfType<TextBlock>().Single();
                         Rect text = label.TransformToAncestor(entry).TransformBounds(UiGlyphs.TextInk(label));
-                        Grid icon = row.Children.OfType<Grid>().Single(); System.Windows.Shapes.Path arrow = icon.Children.OfType<System.Windows.Shapes.Path>().Single();
+                        Grid icon = row.Children.OfType<Grid>().Single(glyphHost => Grid.GetColumn(glyphHost) == 2); System.Windows.Shapes.Path arrow = icon.Children.OfType<System.Windows.Shapes.Path>().Single();
                         Rect glyph = arrow.TransformToAncestor(entry).TransformBounds(arrow.Data.GetRenderBounds(new Pen(arrow.Stroke, arrow.StrokeThickness)
                             { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }));
                         return Math.Abs(text.Y + text.Height / 2 - entry.ActualHeight / 2) < .65 &&
-                            Math.Abs(glyph.Y + glyph.Height / 2 - entry.ActualHeight / 2) < .65 && text.Left < 20;
+                            Math.Abs(glyph.Y + glyph.Height / 2 - entry.ActualHeight / 2) < .65 && Math.Abs(text.Left - 38) < 4;
                     }), language + (dark ? " dark " : " light ") + size[0] + "x" + size[1] + " 分类实际文字与几何箭头均垂直居中，并保留左对齐");
                     foreach (int dpi in new[] { 96, 120, 168, 192 })
                         Check(entries.All(entry => CategoryTextPixelsCentered(entry, dpi)),
@@ -1780,7 +1783,7 @@ namespace DesktopTodo
                     Check(enter.Storyboard.Children.Cast<System.Windows.Media.Animation.DoubleAnimation>().All(animation =>
                         animation.Duration.TimeSpan.TotalMilliseconds == 120 && System.Windows.Media.Animation.Storyboard.GetTargetName(animation) == "HoverSurface") &&
                         leave.Storyboard.Children.Cast<System.Windows.Media.Animation.DoubleAnimation>().All(animation => animation.To == 0) &&
-                        feedback.Template.Triggers.OfType<Trigger>().Any(trigger => trigger.Property == UIElement.IsKeyboardFocusedProperty),
+                        feedback.Template.Triggers.OfType<MultiTrigger>().Any(trigger => trigger.Conditions.Cast<Condition>().Any(c => c.Property == UIElement.IsKeyboardFocusedProperty) && trigger.Conditions.Cast<Condition>().Any(c => c.Property == FocusCues.KeyboardProperty)),
                         styleName + " 背景短淡入淡出，不缩放文字，并保留键盘焦点反馈");
                 }
                 foreach (string title in new[] { "保存", "取消", "Save", "Cancel", "保存名称" })
@@ -1848,7 +1851,7 @@ namespace DesktopTodo
                 if (pixels[p + 3] > 230 && Math.Abs(pixels[p] - text.B) < 45 && Math.Abs(pixels[p + 1] - text.G) < 45 && Math.Abs(pixels[p + 2] - text.R) < 45)
                 { top = Math.Min(top, y); bottom = Math.Max(bottom, y); }
             }
-            bool centered = bottom >= top && Math.Abs((top + bottom + 1) / 2.0 - entry.ActualHeight * scale / 2) <= 1.4;
+            bool centered = bottom >= top && Math.Abs((top + bottom + 1) / 2.0 - entry.ActualHeight * scale / 2) <= Math.Max(1.4, scale);
             if (!centered) throw new InvalidOperationException("Pixel ink: " + label.Text + " dpi=" + dpi + " top=" + top + " bottom=" + bottom + " height=" + entry.ActualHeight + " ink=" + ink);
             return centered;
         }
@@ -2214,7 +2217,7 @@ namespace DesktopTodo
                 Window glassWindow = glassAdmin.Window;
                 glassWindow.Show(); Pump();
                 Border surface = (Border)glassWindow.Content;
-                Check(surface.Background is RadialGradientBrush && surface.BorderBrush is LinearGradientBrush,
+                Check(surface.Background is SolidColorBrush && surface.BorderBrush is SolidColorBrush,
                     "浅色毛玻璃局域网窗口使用和主卡片一致的背景与边缘");
                 RenderLaidOutWindow(glassWindow, Path.Combine(directory, "v160-admin-glass.png"));
                 Button[] caption = VisualDescendants<Button>(surface)

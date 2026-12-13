@@ -47,6 +47,7 @@ namespace DesktopTodo
                 view.Window.UpdateLayout();
                 PumpMorphUntil(delegate { return view.Control<FrameworkElement>("SettingsPanel").Opacity >= .999; }, 1000);
                 Button appearance = view.settingsCategoryButtons["CustomSectionLabel"];
+                appearance.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent });
                 appearance.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 view.CheckSettingsCategoryEntrance(directory, check);
                 var defaultTheme = view.Control<RadioButton>("ThemeGraphite");
@@ -79,6 +80,10 @@ namespace DesktopTodo
                 appearance.ApplyTemplate();
                 var focusSurface = (Border)appearance.Template.FindName("Surface", appearance);
                 var outline = ((Grid)VisualTreeHelper.GetParent(focusSurface)).Children.OfType<InputOutline>().Single();
+                view.Window.UpdateLayout();
+                check(appearance.IsKeyboardFocused && !outline.IsVisible, "Closing after a pointer click restores focus without leaving a box.");
+                SaveMorphFrame(view.Window, directory, "no-pointer-outline.png");
+                FocusCues.SetKeyboard(view.Window, true);
                 view.Window.UpdateLayout();
                 check(appearance.IsKeyboardFocused && outline.IsVisible && outline.BorderThickness == new Thickness(1.55) &&
                     outline.InkBounds.Width > 0 && Math.Abs(outline.InkBounds.Left - (outline.ActualWidth - outline.InkBounds.Right)) < .001 &&
@@ -120,7 +125,7 @@ namespace DesktopTodo
                 Window.UpdateLayout();
                 string name = i == 0 ? "折叠分组" : "展开分组";
                 Button fold = TestVisuals<Button>(Control<PendingGroupPanel>("PendingList"))
-                    .First(button => System.Windows.Automation.AutomationProperties.GetName(button) == name);
+                    .First(button => System.Windows.Automation.AutomationProperties.GetName(button).StartsWith(name + "：", StringComparison.Ordinal));
                 var glyph = (Grid)fold.Content;
                 var arrow = (System.Windows.Shapes.Path)glyph.Children[0];
                 Rect ink = arrow.TransformToVisual(fold).TransformBounds(arrow.Data.Bounds);
@@ -427,6 +432,12 @@ namespace DesktopTodo
             double pendingHeight = completedPendingScroll.ActualHeight;
             MethodInfo click = typeof(ToggleButton).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic);
             click.Invoke(header, null);
+            header.Focus();
+            var headerSurface = (Border)header.Template.FindName("CompletedHeaderSurface", header);
+            var headerArrow = (System.Windows.Shapes.Path)header.Template.FindName("Arrow", header);
+            check(header.IsKeyboardFocused && ((SolidColorBrush)headerSurface.BorderBrush).Color.A == 0 &&
+                ((SolidColorBrush)headerSurface.Background).Color.A == 0 && headerArrow.StrokeThickness == 2,
+                "Focused completed header highlights only the arrow, without a full-row frame.");
             int initialCount = rows.Children.OfType<Grid>().Count();
             check(section.IsExpanded && completedOffset != null && completedReveal.Fraction == 1 &&
                 Math.Abs(completedOffset.Y - completedReveal.ActualHeight) < .01 && initialCount > 0 && initialCount < 8,

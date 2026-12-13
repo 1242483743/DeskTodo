@@ -17,27 +17,27 @@ namespace DesktopTodo
         internal static readonly string[] ResourceNames = { "CardBrush", "TextBrush", "MutedBrush", "LineBrush", "InputBrush", "AccentBrush", "HoverBrush" };
         internal const string DefaultId = "graphite";
         internal static readonly ThemePalette[] All = {
-            new ThemePalette("graphite", "柔白", "#E4E5E8", "#EBEDF1", "#242528",
-                new[] { "#F8F8FA", "#282A2E", "#5E626A", "#E1E3E7", "#FFFFFF", "#535963", "#EEEFF2" },
-                new[] { "#2B2C2E", "#F3F1EE", "#B8B6B2", "#49494A", "#353638", "#DED7CC", "#424244" }),
-            new ThemePalette("forest", "灰绿", "#77948A", "#E1EEE6", "#232A26",
-                new[] { "#F0F6F2", "#27362F", "#52675D", "#D8E6DE", "#FAFDFB", "#456B5B", "#E3EFE8" },
-                new[] { "#2A302D", "#EEF4EF", "#B3C3B9", "#435149", "#343D38", "#AAC9B8", "#3D4B43" }),
-            new ThemePalette("ocean", "浅蓝", "#85ACC3", "#DEEBF4", "#232A30",
-                new[] { "#EDF5FA", "#293744", "#4D6576", "#D5E5EE", "#FAFCFE", "#3C6780", "#DEEAF2" },
-                new[] { "#2B3136", "#EEF4F9", "#B7C5D0", "#45535D", "#353E45", "#AACBDD", "#3E4C56" }),
-            new ThemePalette("coral", "浅粉", "#C68F9E", "#F1E2E7", "#2A2429",
-                new[] { "#FAF1F3", "#3A2C31", "#6F535E", "#EFDCE2", "#FFFBFC", "#8D5266", "#F4E4E9" },
-                new[] { "#332D31", "#F6EFF2", "#C9B9C1", "#534650", "#40363C", "#DFB7C5", "#4D3E46" }),
-            new ThemePalette("sun", "浅棕", "#BC9977", "#F0E3D4", "#292521",
-                new[] { "#F8F1E8", "#383028", "#6C5D4D", "#EADCCC", "#FFFCF7", "#795B40", "#F1E5D8" },
-                new[] { "#322E2A", "#F4EEE6", "#C3B7A9", "#524A40", "#3E3832", "#DCC5AB", "#4B4238" }),
-            new ThemePalette("mint", "青绿", "#69A99C", "#DDEEE9", "#222B28",
-                new[] { "#EDF6F4", "#253934", "#4B6A62", "#D5E8E3", "#F9FDFC", "#386D62", "#DEEEE9" },
-                new[] { "#293230", "#EDF5F2", "#AFC4BE", "#41554F", "#343F3B", "#A3CFC2", "#3C4D47" }),
-            new ThemePalette("sky", "淡紫", "#A39BC8", "#EBE5F5", "#27242F",
-                new[] { "#F4F2FA", "#352F46", "#615875", "#E4DDEF", "#FCFAFF", "#66548B", "#EDE6F6" },
-                new[] { "#302D36", "#F2EFF8", "#C1B9D0", "#4B4657", "#3B3743", "#CDBFE5", "#464050" })
+            new ThemePalette("graphite", "柔白", "#B9C3D0", "#ECEFF4", "#1F2228",
+                new[] { "#F6F7F9", "#1C2430", "#586373", "#D8DEE6", "#FFFFFF", "#354E70", "#E5EBF3" },
+                new[] { "#272A30", "#F1F4F8", "#B3BDCB", "#444A55", "#30343D", "#B6CEED", "#3C4553" }),
+            new ThemePalette("forest", "灰绿", "#87A294", "#E1EBE5", "#202923",
+                new[] { "#F1F6F2", "#202F28", "#52665B", "#D4E1D8", "#FCFEFC", "#39674F", "#E1EDE5" },
+                new[] { "#28312C", "#F0F6F1", "#B2C4B8", "#435249", "#313D35", "#A4D3B4", "#3E5045" }),
+            new ThemePalette("ocean", "浅蓝", "#82AFD4", "#DEEBF6", "#1D2631",
+                new[] { "#EFF6FC", "#1F3043", "#4B6279", "#D0E0F0", "#FCFEFF", "#2F6592", "#DCECF9" },
+                new[] { "#262F3A", "#EDF5FF", "#B2C6D9", "#415369", "#303C4C", "#A1CFFA", "#394D63" }),
+            new ThemePalette("coral", "浅粉", "#D89BAD", "#F5E4EA", "#2C2027",
+                new[] { "#FCF3F6", "#39262F", "#715461", "#ECD7DF", "#FFFEFE", "#914A63", "#F6E1E9" },
+                new[] { "#332A30", "#FFF1F6", "#D1BAC5", "#594651", "#41343D", "#F0ABC3", "#513C47" }),
+            new ThemePalette("sun", "浅棕", "#BA987D", "#EFE5DC", "#2A2420",
+                new[] { "#F9F5F0", "#352C26", "#6C5B50", "#E8DCD1", "#FFFDFC", "#79553E", "#F0E5DC" },
+                new[] { "#312C28", "#F8F3EF", "#CDBEB1", "#564A42", "#3E3732", "#E1BFA2", "#504339" }),
+            new ThemePalette("mint", "青绿", "#64B7AA", "#D9EFEB", "#192A29",
+                new[] { "#EDF8F6", "#183531", "#436763", "#CCE6E1", "#FAFFFE", "#206E64", "#D7F0EB" },
+                new[] { "#243130", "#E9FAF7", "#AECBC6", "#3D5653", "#2C3D3B", "#86DBCC", "#36514E" }),
+            new ThemePalette("sky", "淡紫", "#A99AD5", "#EAE5F7", "#262232",
+                new[] { "#F6F4FC", "#2D283F", "#605A77", "#E1DCF1", "#FEFDFF", "#675596", "#ECE7FA" },
+                new[] { "#2E2B38", "#F4F1FD", "#C3BCD8", "#4D485E", "#3B3649", "#C7B6F8", "#4A425F" })
         };
         private static readonly Dictionary<string, ThemePalette> byId = Build();
         private static Dictionary<string, ThemePalette> Build()

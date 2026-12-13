@@ -119,7 +119,7 @@ namespace DesktopTodo
                     { Opacity = 0, IsHitTestVisible = false };
                 surface = shade;
                 rest = 0;
-                pressedOpacity = textButton ? .20 : .24;
+                pressedOpacity = textButton ? .20 : .22;
                 layer.Add(shade);
             }
 
@@ -127,7 +127,7 @@ namespace DesktopTodo
             {
                 if (!pressed && pulsing) return;
                 pulsing = false;
-                TimeSpan duration = TimeSpan.FromMilliseconds(pressed ? 70 : 125);
+                TimeSpan duration = TimeSpan.FromMilliseconds(pressed ? 90 : 120);
                 var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
                 Run(new DoubleAnimation(surface.Opacity, pressed ? pressedOpacity : rest, duration) { EasingFunction = ease }, !pressed);
             }
@@ -153,7 +153,7 @@ namespace DesktopTodo
                 animation.KeyFrames.Add(new LinearDoubleKeyFrame(surface.Opacity, KeyTime.FromTimeSpan(TimeSpan.Zero)));
                 animation.KeyFrames.Add(new EasingDoubleKeyFrame(pressedOpacity, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(48)), ease));
                 animation.KeyFrames.Add(new LinearDoubleKeyFrame(pressedOpacity, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(74))));
-                animation.KeyFrames.Add(new EasingDoubleKeyFrame(rest, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(195)), ease));
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame(rest, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(165)), ease));
                 Run(animation, true);
             }
 

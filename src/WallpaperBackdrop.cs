@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,14 +13,12 @@ namespace DesktopTodo
     // card remains the only visible WPF surface and keeps its native drag proxy.
     internal sealed class WallpaperBackdrop
     {
-        private static WallpaperTile[] cachedTiles;
-        private static int revision, cacheRevision = -1;
+        private static readonly WallpaperRefresh<WallpaperTile> Cache = new WallpaperRefresh<WallpaperTile>();
         private readonly TodoWindow view;
         private readonly Border card;
         private HwndSource source;
         private Brush tint, composite;
-        private WallpaperTile[] tiles;
-        private int tilesRevision = -1;
+        private WallpaperTile[] sampledTiles;
         private Rect lastScreen;
         private int lastAmount;
         private bool queued, loading, detached, capturing;
@@ -73,8 +71,9 @@ namespace DesktopTodo
             if (view.Window.Dispatcher.HasShutdownStarted) return;
             view.Window.Dispatcher.BeginInvoke(new Action(delegate
             {
-                cachedTiles = null; revision++;
-                if (!detached) Request();
+                if (detached) return;
+                Cache.Invalidate();
+                Request();
             }));
         }
 
@@ -82,19 +81,18 @@ namespace DesktopTodo
         {
             if (loading || detached) return;
             loading = true;
-            int generation = revision;
+            int generation = Cache.Revision;
             var worker = new Thread(delegate()
             {
-                WallpaperTile[] images = WallpaperTiles.Load();
+                WallpaperTile[] images;
+                try { images = WallpaperTiles.Load(); }
+                catch (Exception error) { System.Diagnostics.Trace.WriteLine("Wallpaper unavailable: " + error.Message); images = null; }
                 if (view.Window.Dispatcher.HasShutdownStarted) return;
                 view.Window.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     loading = false;
                     if (detached) return;
-                    if (generation != revision) { Request(); return; }
-                    tiles = cachedTiles = images;
-                    tilesRevision = cacheRevision = generation;
-                    composite = null;
+                    Cache.Complete(generation, images);
                     Request();
                 }));
             });
@@ -119,13 +117,8 @@ namespace DesktopTodo
             if (capturing || detached || view.MovePreviewActive) return false;
             bool enabled = view.Window.IsVisible && view.State.DesktopMode && view.Desktop.IsAttached &&
                 ThemeAppearance.HasTranslucentCard(view.State.FrostedGlass);
-            if (enabled && tilesRevision != revision)
-            {
-                tiles = cacheRevision == revision ? cachedTiles : null;
-                tilesRevision = revision;
-                composite = null;
-            }
-            if (enabled && tiles == null) Load();
+            if (enabled && Cache.NeedsLoad) Load();
+            var tiles = Cache.Tiles;
             if (!enabled || tiles == null || tiles.Length == 0 || tint == null ||
                 card.ActualWidth <= 0 || card.ActualHeight <= 0 || PresentationSource.FromVisual(card) == null)
             {
@@ -142,11 +135,11 @@ namespace DesktopTodo
             catch (InvalidOperationException) { RestoreTint(); return false; }
             Rect screen = new Rect(topLeft, bottomRight);
             int amount = view.State.WindowOpacityPercent;
-            if (composite == null || lastScreen != screen || lastAmount != amount)
+            if (composite == null || sampledTiles != tiles || lastScreen != screen || lastAmount != amount)
             {
                 double blend = (view.State.DarkMode ? .23 : .32) + (100 - amount) * .002;
                 composite = Compose(tint, tiles, screen, blend);
-                lastScreen = screen; lastAmount = amount;
+                sampledTiles = tiles; lastScreen = screen; lastAmount = amount;
             }
             if (composite == null) { RestoreTint(); return false; }
             if (card.Background != composite)
@@ -162,6 +155,7 @@ namespace DesktopTodo
         {
             if (tint != null && card.Background != tint) card.Background = tint;
             composite = null;
+            sampledTiles = null;
             card.Opacity = view.State.WindowOpacityPercent / 100.0;
             view.RefreshOpacityLabel();
         }

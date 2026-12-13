@@ -42,21 +42,9 @@ namespace DesktopTodo
             string[] colors = dark ? palette.Dark : palette.Light;
             Color basis = Read(colors[0]);
             Color tint = Read(palette.Swatch);
-            Color mist = dark ? Mix(Read("#26272A"), tint, .07) : Mix(Colors.White, tint, .20);
-            Color highlight = dark ? Mix(basis, mist, .62) : Mix(Colors.White, mist, .23);
-            Color depth = Mix(basis, mist, .72);
-            var haze = new RadialGradientBrush {
-                Center = new Point(.1, .06), GradientOrigin = new Point(.1, .06),
-                RadiusX = 1.05, RadiusY = 1.15
-            };
-            haze.GradientStops.Add(new GradientStop(Alpha(highlight, opaque ? (byte)255 : (byte)245), 0));
-            haze.GradientStops.Add(new GradientStop(Alpha(depth, opaque ? (byte)255 : (byte)238), 1));
-            card.Background = Frozen(haze);
-
-            var edge = new LinearGradientBrush { StartPoint = new Point(.1, 0), EndPoint = new Point(.9, 1) };
-            edge.GradientStops.Add(new GradientStop(Mix(dark ? Read("#65656B") : Colors.White, tint, .22), 0));
-            edge.GradientStops.Add(new GradientStop(Mix(Read(colors[3]), tint, .31), 1));
-            card.BorderBrush = Frozen(edge);
+            Color mist = Mix(basis, tint, dark ? .065 : .13);
+            card.Background = Frozen(new SolidColorBrush(Alpha(mist, opaque ? (byte)255 : (byte)240)));
+            card.BorderBrush = Frozen(new SolidColorBrush(Mix(Read(colors[3]), tint, .16)));
         }
 
         internal static bool HasTranslucentCard(bool frostedGlass)

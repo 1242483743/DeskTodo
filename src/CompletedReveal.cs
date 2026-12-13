@@ -85,8 +85,15 @@ namespace DesktopTodo
             {
                 // The dock is already sized to its open state. Keep the pending
                 // list at its folded viewport size while painting the transition.
+                // On a compact card reserve the real bounds first, so history never covers a pending hit target.
+                bool compact = completedPendingScroll.ActualHeight < 2.5 * CompletedRowMinHeight;
                 completedSpace.Height = FoldedCompletedSpace();
                 completedDock.UpdateLayout();
+                if (compact)
+                {
+                    completedSpace.Height = completedDock.ActualHeight + completedDock.Margin.Top;
+                    completedDock.UpdateLayout();
+                }
             }
             double extent = completedReveal.ActualHeight;
             if (newlyOpened) start = extent;
@@ -99,7 +106,7 @@ namespace DesktopTodo
 
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             var duration = new Duration(TimeSpan.FromMilliseconds(
-                Math.Max(70, (opening ? 250 : 190) * Math.Abs(end - start) / extent)));
+                Math.Max(70, (opening ? 230 : 175) * Math.Abs(end - start) / extent)));
             var motion = new DoubleAnimation(start, end, duration) { EasingFunction = ease };
             motion.Completed += delegate { if (version == completedMotionVersion) FinishCompletedReveal(); };
             completedOffset.BeginAnimation(TranslateTransform.YProperty, null);
@@ -119,7 +126,9 @@ namespace DesktopTodo
 
         private Rect CompletedPendingBounds(double covered)
         {
-            return new Rect(0, 0, completedPendingScroll.ActualWidth, Math.Max(0, completedPendingScroll.ActualHeight - covered));
+            double reserved = Math.Max(0, completedSpace.Height - FoldedCompletedSpace());
+            return new Rect(0, 0, completedPendingScroll.ActualWidth,
+                Math.Max(0, completedPendingScroll.ActualHeight - Math.Max(0, covered - reserved)));
         }
 
         private void FinishCompletedReveal()

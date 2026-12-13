@@ -12,6 +12,17 @@ using System.Windows.Threading;
 
 namespace DesktopTodo
 {
+    public static class FocusCues
+    {
+        public static readonly DependencyProperty KeyboardProperty = DependencyProperty.RegisterAttached(
+            "Keyboard", typeof(bool), typeof(FocusCues), new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.Inherits));
+        public static bool GetKeyboard(DependencyObject element) { return (bool)element.GetValue(KeyboardProperty); }
+        public static void SetKeyboard(DependencyObject element, bool value)
+        {
+            if (GetKeyboard(element) != value) element.SetValue(KeyboardProperty, value);
+        }
+    }
+
     // Draw the complete stroke inside the allocated size. Border's layout-rounded
     // half-DIP margins can put its lower stroke on a clipped fractional pixel when
     // CardContent is scaled. This outline has one geometry for all four edges.

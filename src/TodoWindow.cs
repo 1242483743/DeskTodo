@@ -190,6 +190,8 @@ namespace DesktopTodo
             };
             Window.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
+                if (e.Key == Key.Tab || e.Key == Key.Left || e.Key == Key.Right || e.Key == Key.Up || e.Key == Key.Down || e.Key == Key.Escape)
+                    FocusCues.SetKeyboard(Window, true);
                 if (dragging && e.Key == Key.Escape) { FinishMove(Control<FrameworkElement>("Card"), false); e.Handled = true; return; }
                 if (UiDrag.IsActive && e.Key == Key.Escape) { UiDrag.Cancel(Window); e.Handled = true; return; }
                 if (OverlayOpen && e.Key == Key.Escape) { CloseOverlay(); e.Handled = true; return; }
@@ -247,7 +249,6 @@ namespace DesktopTodo
                 RadioButton themeButton = Control<RadioButton>("Theme" + Char.ToUpperInvariant(palette.Id[0]) + palette.Id.Substring(1));
                 themeButton.Content = selected.Name;
                 System.Windows.Automation.AutomationProperties.SetName(themeButton, selected.Name);
-                themeButton.Tag = new SolidColorBrush((Color)ColorConverter.ConvertFromString(palette.Swatch));
                 themeButton.Click += delegate
                 { State.ThemeId = selected.Id; ApplyTheme(); NotifySettingsChanged(); RefreshSettings(); };
             }
@@ -437,6 +438,7 @@ namespace DesktopTodo
             Window.IsVisibleChanged += delegate { if (Window.IsVisible) { if (statusDeferred) RefreshStatus(); else RefreshCalendarIfNeeded(); } };
             Window.PreviewMouseDown += delegate(object sender, MouseButtonEventArgs e)
             {
+                FocusCues.SetKeyboard(Window, false);
                 if (Desktop.IsAttached) Native.SetFocus(Desktop.Handle);
                 if (!EditOpen) return;
                 DependencyObject source = e.OriginalSource as DependencyObject;
@@ -597,6 +599,7 @@ namespace DesktopTodo
         {
             MotionPreference.SetEnabled(Window, !State.ReduceMotion);
             if (MotionEnabled) return;
+            Control<PendingGroupPanel>("PendingList").EndFold();
             foreach (string name in new[] { "SettingsPanel", "MainPanel", "GroupPanel", "EditPanel", "ReminderPanel", "OverlaySurface", "PositionOverlay" })
             {
                 FrameworkElement element = Control<FrameworkElement>(name);
@@ -625,8 +628,11 @@ namespace DesktopTodo
             Expander completed = Control<Expander>("CompletedSection");
             ToggleButton header = completed.Template == null ? null : completed.Template.FindName("HeaderToggle", completed) as ToggleButton;
             double headerHeight = header != null && header.ActualHeight > 0 ? header.ActualHeight : 48;
-            double reserved = area.RowDefinitions[0].ActualHeight + headerHeight + Control<Grid>("CompletedDock").Margin.Top + 40;
-            history.MaxHeight = Math.Max(0, Math.Min(area.ActualHeight * .42, area.ActualHeight - reserved));
+            double reserved = area.RowDefinitions[0].ActualHeight + headerHeight + Control<Grid>("CompletedDock").Margin.Top;
+            double availableForRows = area.ActualHeight - reserved;
+            // Share the last two rows on a very short card instead of leaving a sliver of history.
+            double keepPending = Math.Max(0, Math.Min(40, availableForRows / 2));
+            history.MaxHeight = Math.Max(0, Math.Min(area.ActualHeight * .42, availableForRows - keepPending));
             UpdateEmptyPlaceholder();
         }
         private void UpdateEmptyPlaceholder()
@@ -1233,6 +1239,7 @@ namespace DesktopTodo
             FinishTaskChecks(false);
             UiDrag.Cancel(Window);
             PendingGroupPanel pending = Control<PendingGroupPanel>("PendingList");
+            pending.EndFold();
             StackPanel completed = Control<StackPanel>("CompletedList");
             List<UIElement> nextPending = new List<UIElement>(), nextCompleted = new List<UIElement>();
             compactSearchLayout = CompactSearch;
@@ -1274,7 +1281,11 @@ namespace DesktopTodo
             int count = visiblePending.Count, done = VisibleCompleted().Count();
             int shownCount = compactSearchLayout && searchQuery.Length > 0 ? count + done : count;
             Control<TextBlock>("PendingCount").Text = IsEnglish ? shownCount.ToString() : shownCount + " 件";
-            Control<Button>("SortButton").Content = State.PendingSort == "Descending" ? L("↓ 降序", "↓ Newest") : L("↑ 升序", "↑ Oldest");
+            Button sort = Control<Button>("SortButton");
+            bool newest = State.PendingSort == "Descending";
+            sort.Content = newest ? L("↓ 降序", "↓ Newest") : L("↑ 升序", "↑ Oldest");
+            System.Windows.Automation.AutomationProperties.SetName(sort, newest ? L("按最新排序，切换到最旧优先", "Newest first. Switch to oldest first.") :
+                L("按最旧排序，切换到最新优先", "Oldest first. Switch to newest first."));
             Control<Button>("GroupButton").Content = ActiveGroupName();
             Button addGroup = Control<Button>("AddGroupButton");
             addGroup.Visibility = State.DisableGroups ? Visibility.Collapsed : Visibility.Visible;
@@ -1378,26 +1389,43 @@ namespace DesktopTodo
             heading.ColumnDefinitions.Add(new ColumnDefinition());
             heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             // Center the full hit area on the same axis as the task circles.
-            Button fold = new Button { Style = Window.Resources["IconButton"] as Style, Width = 24, Height = 22,
+            Button fold = new Button { Style = Window.Resources["IconButton"] as Style, Width = 28, Height = 28,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(-4, 0, 0, 0), Padding = new Thickness(0), Content = UiGlyphs.Chevron(collapsed),
+                Margin = new Thickness(-6, 0, 0, 0), Padding = new Thickness(0), Content = UiGlyphs.Chevron(collapsed),
                 ToolTip = collapsed ? L("展开分组", "Expand group") : L("折叠分组", "Collapse group"), FocusVisualStyle = null };
             fold.SetResourceReference(Button.ForegroundProperty, "MutedBrush");
-            System.Windows.Automation.AutomationProperties.SetName(fold, collapsed ? L("展开分组", "Expand group") : L("折叠分组", "Collapse group"));
+            System.Windows.Automation.AutomationProperties.SetName(fold, (collapsed ? L("展开分组：", "Expand group: ") : L("折叠分组：", "Collapse group: ")) + name);
             fold.Click += delegate
             {
+                var list = (PendingGroupPanel)panel;
+                var scroll = Control<ScrollViewer>("PendingScroll");
+                int index = MotionEnabled && list.IsVisible && !virtualizeTasks ? list.GroupIndex(heading) : -1;
+                double startHeight = list.CurrentHeight(index);
+                double top = scroll.VerticalOffset;
+                bool restoreFocus = fold.IsKeyboardFocused;
                 if (searchQuery.Length > 0)
                 {
                     if (collapsed) searchCollapsedGroups.Remove(collapseKey); else searchCollapsedGroups.Add(collapseKey);
-                    Refresh(); return;
                 }
-                if (collapsed) State.CollapsedGroupIds.Remove(collapseKey);
-                else State.CollapsedGroupIds.Add(collapseKey);
-                NotifyChanged(); Refresh();
+                else
+                {
+                    if (collapsed) State.CollapsedGroupIds.Remove(collapseKey);
+                    else State.CollapsedGroupIds.Add(collapseKey);
+                    NotifyChanged();
+                }
+                Refresh();
+                if (index >= 0)
+                {
+                    scroll.UpdateLayout();
+                    if (Math.Abs(top - scroll.VerticalOffset) < 1)
+                        list.AnimateFold(index, startHeight, scroll.ViewportHeight);
+                }
+                if (restoreFocus && headingCache.ContainsKey(collapseKey))
+                    headingCache[collapseKey].Heading.Children.OfType<Button>().First().Focus();
             };
-            TextBlock label = new TextBlock { Text = name, FontSize = 12.5, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            TextBlock label = new TextBlock { Text = name, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
             UiGlyphs.CenterLabelInk(label);
-            label.SetResourceReference(TextBlock.ForegroundProperty, currentGroup != null && currentGroup.Pinned ? "AccentBrush" : "TextBrush");
+            label.SetResourceReference(TextBlock.ForegroundProperty, currentGroup != null && currentGroup.Pinned ? "TextBrush" : "AccentBrush");
             heading.ContextMenu = GroupContextMenu(groupId);
             UiDrag.GroupBoundary(heading, "DeskTodo.Group");
             UiDrag.Target(heading, "DeskTodo.Task",
@@ -1410,7 +1438,7 @@ namespace DesktopTodo
                 UiDrag.Target(heading, "DeskTodo.Group", delegate(object moving, bool after) { MoveGroup(moving as string, groupId, after); },
                     delegate(object moving) { return CanMoveGroup(moving as string, groupId); });
             }
-            TextBlock count = new TextBlock { Text = items.Count.ToString(), FontSize = 10.5, MinWidth = 23, TextAlignment = TextAlignment.Center,
+            TextBlock count = new TextBlock { Text = items.Count.ToString(), FontSize = 11, MinWidth = 28, TextAlignment = TextAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center };
             count.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             UiGlyphs.CenterLabelInk(count);
@@ -1421,7 +1449,7 @@ namespace DesktopTodo
         }
         private void AppendGroupRows(Grid heading, IList<TodoItem> items, bool collapsed, List<UIElement> desired)
         {
-            heading.Margin = new Thickness(10, desired.Count == 0 ? 6 : 13, 10, collapsed ? 5 : 0);
+            heading.Margin = new Thickness(10, desired.Count == 0 ? 6 : 12, 10, collapsed ? 5 : 0);
             desired.Add(heading);
             if (collapsed) return;
             foreach (TodoItem item in items)
@@ -1492,7 +1520,7 @@ namespace DesktopTodo
         {
             ContextMenu menu = new ContextMenu { Style = Window.Resources["TaskMenu"] as Style, FontFamily = Window.FontFamily, FontSize = 12.5 };
             ConfigureMenuScale(menu);
-            menu.Opened += delegate { foreach (string key in new[] { "CardBrush", "TextBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key]; };
+            menu.Opened += delegate { foreach (string key in new[] { "CardBrush", "InputBrush", "TextBrush", "MutedBrush", "AccentBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key]; };
             TodoGroup group = State.Groups.FirstOrDefault(g => g.Id == groupId);
             Action<string, Action> add = delegate(string title, Action action)
             {
@@ -1552,7 +1580,7 @@ namespace DesktopTodo
             { button.ContextMenu.IsOpen = false; return; }
             ContextMenu menu = new ContextMenu { Style = Window.Resources["TaskMenu"] as Style, FontFamily = Window.FontFamily, FontSize = 12.5 };
             ConfigureMenuScale(menu);
-            menu.Opened += delegate { foreach (string key in new[] { "CardBrush", "TextBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key]; };
+            menu.Opened += delegate { foreach (string key in new[] { "CardBrush", "InputBrush", "TextBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key]; };
             AddGroupChoice(menu, null, L("未分组", "Ungrouped"));
             foreach (TodoGroup group in State.OrderedGroups) AddGroupChoice(menu, group.Id, group.Name);
             menu.Items.Add(new Separator());
@@ -1708,7 +1736,7 @@ namespace DesktopTodo
                     new Typeface(Window.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), UiTypography.TaskTimeSize, Brushes.Black, dpi).WidthIncludingTrailingWhitespace + 8;
             FormattedText text = new FormattedText(item.Text, Window.Language.GetSpecificCulture(), Window.FlowDirection,
                 new Typeface(Window.FontFamily, FontStyles.Normal, TaskWeight(item), FontStretches.Normal), UiTypography.TaskSize, Brushes.Black, dpi);
-            text.MaxTextWidth = Math.Max(1, width - 28 - 28 - clockWidth); text.LineHeight = UiTypography.TaskLineHeight;
+            text.MaxTextWidth = Math.Max(1, width - 28 - 32 - clockWidth); text.LineHeight = UiTypography.TaskLineHeight;
             return Math.Max(38, text.Height + 18);
         }
         private void WireTaskDrag(Grid row, TodoItem item)
@@ -1737,7 +1765,7 @@ namespace DesktopTodo
             if (item.IsCompleted) { text.TextDecorations = TextDecorations.Strikethrough; }
             else { text.Cursor = Cursors.Hand; text.ToolTip = L("双击编辑", "Double-click to edit"); }
             CheckBox check = new CheckBox { IsChecked = item.IsCompleted, Style = Window.Resources["TaskCheck"] as Style };
-            System.Windows.Automation.AutomationProperties.SetName(check, (item.IsCompleted ? "恢复未完成：" : "标记完成：") + item.Text);
+            System.Windows.Automation.AutomationProperties.SetName(check, (item.IsCompleted ? L("恢复未完成：", "Mark incomplete: ") : L("标记完成：", "Complete task: ")) + item.Text);
             check.Click += delegate
             {
                 bool buttonToggled = check.IsChecked == !item.IsCompleted;
@@ -1750,7 +1778,7 @@ namespace DesktopTodo
             ContextMenu menu = new ContextMenu { Style = Window.Resources["TaskMenu"] as Style, FontFamily = Window.FontFamily, FontSize = UiTypography.TaskSize };
             menu.Opened += delegate
             {
-                foreach (string key in new[] { "CardBrush", "TextBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key];
+                foreach (string key in new[] { "CardBrush", "InputBrush", "TextBrush", "LineBrush", "HoverBrush" }) menu.Resources[key] = Window.Resources[key];
             };
             ConfigureMenuScale(menu);
             MenuItem pin = new MenuItem { Header = item.Pinned ? L("取消置顶", "Unpin") : L("置顶事项", "Pin task"), Style = Window.Resources["TaskMenuItem"] as Style };
@@ -1765,15 +1793,25 @@ namespace DesktopTodo
             MenuItem reminder = new MenuItem { Header = item.ReminderIntervalMinutes > 0 || item.DailyReminderMinutesPlusOne > 0 ? L("设置提醒（已开启）", "Reminder (on)") : L("设置提醒", "Set reminder"), Style = Window.Resources["TaskMenuItem"] as Style };
             reminder.Click += delegate { OpenItemReminder(item); };
             MenuItem remove = new MenuItem { Header = L("删除（可撤销）", "Delete (undoable)"), Style = Window.Resources["TaskMenuItem"] as Style }; remove.Click += delegate { Remove(item); };
+            pin.Icon = UiGlyphs.MenuIcon("M 6,2 H 10 M 6.5,2 L 5.7,7 L 3.5,9 V 10 H 12.5 V 9 L 10.3,7 L 9.5,2 M 8,10 V 14");
+            edit.Icon = UiGlyphs.MenuIcon("M 2.5,13.5 L 3.2,10.4 L 11.2,2.4 Q 12,1.6 13.4,3 Q 14.4,4 13.6,4.8 L 5.6,12.8 Z M 9.8,3.8 L 12.2,6.2");
+            copy.Icon = UiGlyphs.MenuIcon("M 5,5 H 13.5 V 14 H 5 Z M 2,10 V 2 H 10");
+            reminder.Icon = UiGlyphs.MenuIcon("M 2.5,11 Q 4,9.5 4,7 V 6 A 4,4 0 0 1 12,6 V 7 Q 12,9.5 13.5,11 Z M 6.5,13 Q 8,14.8 9.5,13");
+            remove.Icon = UiGlyphs.MenuIcon(UiGlyphs.TrashData);
             menu.Items.Add(pin); menu.Items.Add(edit); menu.Items.Add(copy);
             if (!State.DisableGroups)
             {
                 MenuItem moveGroup = new MenuItem { Header = L("移动到分组", "Move to group"), Style = Window.Resources["TaskSubmenuItem"] as Style };
+                moveGroup.Icon = UiGlyphs.MenuIcon("M 2,4 H 6 L 8,6 H 14 V 13 H 2 Z");
                 AddMoveGroupChoice(moveGroup, item, null, L("未分组", "Ungrouped"));
                 foreach (TodoGroup group in State.OrderedGroups) AddMoveGroupChoice(moveGroup, item, group.Id, group.Name);
                 menu.Items.Add(moveGroup);
             }
-            menu.Items.Add(reminder); menu.Items.Add(remove);
+            menu.Items.Add(reminder);
+            var separator = new Separator { Margin = new Thickness(6, 3, 6, 3) };
+            separator.SetResourceReference(Separator.BackgroundProperty, "LineBrush");
+            menu.Items.Add(separator);
+            menu.Items.Add(remove);
             if (!item.IsCompleted) row.ContextMenu = menu;
             text.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) { EditFromTaskText(item, e.ClickCount); };
             row.Children.Add(check); Grid.SetColumn(text, 1); row.Children.Add(text);
@@ -1785,10 +1823,10 @@ namespace DesktopTodo
             };
             Grid.SetColumn(time, 3); row.Children.Add(time);
             time.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-            Button more = new Button { Style = Window.Resources["IconButton"] as Style, Content = item.IsCompleted ? UiGlyphs.Trash() : CreateDots(Orientation.Vertical), Width = 23, Height = 28, Margin = new Thickness(5, 5, 0, 0), VerticalAlignment = VerticalAlignment.Top, Opacity = 0.65, ToolTip = item.IsCompleted ? L("删除（可撤销）", "Delete (undoable)") : State.DisableGroups ? L("编辑、复制、提醒或删除", "Edit, copy, remind or delete") : L("编辑、复制、分组、提醒或删除", "Edit, copy, group, remind or delete"), FocusVisualStyle = null };
+            Button more = new Button { Style = Window.Resources["IconButton"] as Style, Content = item.IsCompleted ? UiGlyphs.Trash() : UiGlyphs.VerticalDots(), Width = 28, Height = 28, Margin = new Thickness(4, 5, 0, 0), VerticalAlignment = VerticalAlignment.Top, ToolTip = item.IsCompleted ? L("删除（可撤销）", "Delete (undoable)") : State.DisableGroups ? L("编辑、复制、提醒或删除", "Edit, copy, remind or delete") : L("编辑、复制、分组、提醒或删除", "Edit, copy, group, remind or delete"), FocusVisualStyle = null };
             ToolTipService.SetPlacement(more, PlacementMode.Left);
             ToolTipService.SetHorizontalOffset(more, -8);
-            System.Windows.Automation.AutomationProperties.SetName(more, (item.IsCompleted ? "删除（可撤销）：" : "编辑、复制、提醒或删除：") + item.Text);
+            System.Windows.Automation.AutomationProperties.SetName(more, (item.IsCompleted ? L("删除（可撤销）：", "Delete (undoable): ") : L("待办操作：", "Task actions: ")) + item.Text);
             if (!item.IsCompleted) UiInteraction.BindDropdownMenu(more, menu);
             more.Click += delegate
             {
@@ -1796,7 +1834,6 @@ namespace DesktopTodo
                 if (menu.IsOpen) { menu.IsOpen = false; return; }
                 menu.PlacementTarget = more; menu.Placement = PlacementMode.Left; menu.IsOpen = true;
             };
-            row.MouseEnter += delegate { more.Opacity = 1; }; row.MouseLeave += delegate { more.Opacity = 0.65; };
             Grid.SetColumn(more, 4); row.Children.Add(more);
             if (wireDrag) WireTaskDrag(row, item);
             return row;
@@ -1855,7 +1892,9 @@ namespace DesktopTodo
         }
         private void AddMoveGroupChoice(MenuItem parent, TodoItem item, string groupId, string label)
         {
-            MenuItem choice = new MenuItem { Header = (String.Equals(item.GroupId ?? "", groupId ?? "", StringComparison.Ordinal) ? "✓  " : "    ") + label, Style = Window.Resources["TaskMenuItem"] as Style };
+            MenuItem choice = new MenuItem { Header = label, IsCheckable = true,
+                IsChecked = String.Equals(item.GroupId ?? "", groupId ?? "", StringComparison.Ordinal),
+                Style = Window.Resources["GroupChoiceMenuItem"] as Style };
             choice.Click += delegate { item.GroupId = groupId; NotifyChanged(); Refresh(); };
             parent.Items.Add(choice);
         }
@@ -1870,26 +1909,6 @@ namespace DesktopTodo
         {
             if (item != null && !item.IsCompleted && clickCount >= 2) OpenEdit(item);
         }
-        private FrameworkElement CreateDots(Orientation orientation)
-        {
-            StackPanel dots = new StackPanel
-            {
-                Orientation = orientation,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false
-            };
-            for (int i = 0; i < 3; i++)
-                dots.Children.Add(new System.Windows.Shapes.Ellipse
-                {
-                    Width = 1.8,
-                    Height = 1.8,
-                    Fill = Brush("MutedBrush"),
-                    Margin = orientation == Orientation.Vertical ? new Thickness(0, 1.1, 0, 1.1) : new Thickness(1.1, 0, 1.1, 0),
-                    SnapsToDevicePixels = false
-                });
-            return dots;
-        }
         private Brush Brush(string name) { return (Brush)Window.Resources[name]; }
         public void RefreshStatus()
         {
@@ -1897,7 +1916,7 @@ namespace DesktopTodo
             statusDeferred = false; StatusRefreshes++;
             Button button = Control<Button>("LockButton");
             // Lock state is communicated by the shackle shape, not a darker color.
-            button.Foreground = Brush("MutedBrush");
+            button.SetResourceReference(Button.ForegroundProperty, "MutedBrush");
             button.Background = Brushes.Transparent;
             Control<System.Windows.Shapes.Path>("LockShackle").Data = State.Locked ? UiGlyphs.ClosedShackleGeometry : UiGlyphs.OpenShackleGeometry;
             button.ToolTip = State.Locked ? "已锁定，点击解锁" : "未锁定，点击锁定";
@@ -1996,26 +2015,63 @@ namespace DesktopTodo
             displayCompensation = next;
             Control<Grid>("DpiSurface").LayoutTransform = new ScaleTransform(next, next);
         }
+        private static void BlendSurface(SolidColorBrush target, Color from)
+        {
+            if (target.Color == from) return;
+            target.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(from, target.Color, TimeSpan.FromMilliseconds(155))
+                { FillBehavior = FillBehavior.Stop, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        }
+
         public void ApplyTheme()
         {
             State.ThemeId = ThemeCatalog.Normalize(State.ThemeId);
             bool highContrast = SystemParameters.HighContrast;
             string signature = State.ThemeId + ":" + State.DarkMode + ":" + State.FrostedGlass + ":" + highContrast;
             if (signature == appliedTheme) { ApplyCardOpacity(); return; }
+            bool blend = appliedTheme != null && !highContrast && Window.IsVisible && MotionEnabled
+                && SettingsCategoryOpen && appliedTheme.EndsWith(":" + State.DarkMode + ":" + State.FrostedGlass + ":False");
             appliedTheme = signature;
+            foreach (ThemePalette option in ThemeCatalog.All)
+            {
+                var choice = Control<RadioButton>("Theme" + Char.ToUpperInvariant(option.Id[0]) + option.Id.Substring(1));
+                choice.Tag = highContrast ? SystemColors.WindowTextBrush :
+                    new SolidColorBrush((Color)ColorConverter.ConvertFromString(State.DarkMode ? option.Dark[5] : option.Swatch));
+            }
             ThemePalette palette = ThemeCatalog.Get(State.ThemeId);
             string[] colors = State.DarkMode ? palette.Dark : palette.Light;
+            Color[] contrastColors = highContrast ? new[] { SystemColors.WindowColor, SystemColors.WindowTextColor,
+                SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowColor,
+                SystemColors.HighlightColor, SystemColors.ControlColor } : null;
             for (int i = 0; i < ThemeCatalog.ResourceNames.Length; i++)
-                Window.Resources[ThemeCatalog.ResourceNames[i]] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i]));
-            Window.Resources["SettingsPageBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
-                highContrast ? colors[0] : State.DarkMode ? palette.SettingsDark : palette.SettingsLight));
+            {
+                string key = ThemeCatalog.ResourceNames[i];
+                var next = new SolidColorBrush(highContrast ? contrastColors[i] : (Color)ColorConverter.ConvertFromString(colors[i]));
+                // Interpolate only surfaces of the same luminance family. Text and focus colours switch atomically.
+                if (blend && (key == "InputBrush" || key == "LineBrush" || key == "HoverBrush"))
+                    BlendSurface(next, ((SolidColorBrush)Window.Resources[key]).Color);
+                Window.Resources[key] = next;
+            }
+            if (blend)
+            {
+                Color start = ((SolidColorBrush)settingsCategorySurface.Background).Color;
+                var next = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[0]));
+                BlendSurface(next, start);
+                settingsCategorySurface.Background = next;
+            }
+            else if (settingsCategorySurface != null)
+                settingsCategorySurface.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+            Window.Resources["SettingsPageBrush"] = highContrast ? SystemColors.WindowBrush :
+                new SolidColorBrush((Color)ColorConverter.ConvertFromString(State.DarkMode ? palette.SettingsDark : palette.SettingsLight));
             Window.Resources["GroupCardBrush"] = new SolidColorBrush(((SolidColorBrush)Window.Resources["InputBrush"]).Color)
-                { Opacity = highContrast ? 1 : State.FrostedGlass ? .56 : .76 };
+                { Opacity = highContrast ? 1 : State.FrostedGlass ? .69 : .94 };
             Window.Resources["GroupCardLineBrush"] = new SolidColorBrush(((SolidColorBrush)Window.Resources["LineBrush"]).Color)
-                { Opacity = highContrast ? 1 : .62 };
-            Window.Resources["AccentTextBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ThemeCatalog.AccentText(State.ThemeId, State.DarkMode)));
-            Window.Resources["CheckLineBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(State.DarkMode ? "#858992" : "#848995"));
-            Color outline = (Color)ColorConverter.ConvertFromString(State.DarkMode ? "#505050" : "#DADAD8");
+                { Opacity = highContrast ? 1 : .52 };
+            Window.Resources["AccentTextBrush"] = highContrast ? SystemColors.HighlightTextBrush :
+                new SolidColorBrush((Color)ColorConverter.ConvertFromString(ThemeCatalog.AccentText(State.ThemeId, State.DarkMode)));
+            Window.Resources["CheckLineBrush"] = highContrast ? SystemColors.WindowTextBrush :
+                new SolidColorBrush((Color)ColorConverter.ConvertFromString(State.DarkMode ? "#9BA2AE" : "#727983"));
+            Color outline = highContrast ? SystemColors.WindowTextColor :
+                (Color)ColorConverter.ConvertFromString(State.DarkMode ? "#505050" : "#DADAD8");
             SolidColorBrush inputOutline = new SolidColorBrush(outline); inputOutline.Freeze(); Window.Resources["InputLineBrush"] = inputOutline;
             ThemeAppearance.ApplyCard(Control<Border>("Card"), palette, State.DarkMode, State.FrostedGlass);
             Wallpaper.SetMaterial();
@@ -2069,23 +2125,29 @@ namespace DesktopTodo
             foreach (string key in keys)
             {
                 string selected = key;
-                Button entry = new Button { Height = 58, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(15, 7, 12, 7),
-                    Style = Window.Resources["SettingsCategoryButton"] as Style, Cursor = Cursors.Hand };
+                Button entry = new Button { Height = 48, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    BorderThickness = key == "ManagementLabel" ? new Thickness(0) : new Thickness(0, 0, 0, 1),
+                    Padding = new Thickness(10, 6, 10, 6), Style = Window.Resources["SettingsCategoryButton"] as Style };
                 Grid row = new Grid { UseLayoutRounding = false, SnapsToDevicePixels = false };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
                 row.ColumnDefinitions.Add(new ColumnDefinition());
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 TextBlock label = new TextBlock { FontSize = 14, FontWeight = FontWeights.Medium,
-                    VerticalAlignment = VerticalAlignment.Center };
+                    VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
                 UiGlyphs.CenterLabelInk(label);
-                row.Children.Add(label);
+                Grid.SetColumn(label, 1); row.Children.Add(label);
+                FrameworkElement glyph = UiGlyphs.SettingsIcon(key);
+                ((System.Windows.Shapes.Path)((Grid)glyph).Children[0]).SetResourceReference(System.Windows.Shapes.Path.StrokeProperty, "AccentBrush");
+                glyph.HorizontalAlignment = HorizontalAlignment.Left;
+                glyph.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(glyph);
                 FrameworkElement arrow = UiGlyphs.Chevron(true);
                 arrow.VerticalAlignment = VerticalAlignment.Center;
                 ((System.Windows.Shapes.Path)((Grid)arrow).Children[0]).SetResourceReference(System.Windows.Shapes.Path.StrokeProperty, "MutedBrush");
-                Grid.SetColumn(arrow, 1); row.Children.Add(arrow);
+                Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
                 entry.Content = row; entry.Click += delegate { OpenSettingsCategory(selected, true); };
-                AddSettingsFocusOutline(entry);
+
                 settingsCategoryButtons[key] = entry; original.Children.Add(entry);
             }
             settingsCategoryLayer = new Grid { Visibility = Visibility.Hidden, Margin = new Thickness(-1), Background = Brushes.Transparent,
@@ -2112,16 +2174,19 @@ namespace DesktopTodo
             settingsCategorySurface.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
             settingsCategorySurface.LayoutTransform = new ScaleTransform(contentScale, contentScale);
             settingsCategoryLayer.Children.Add(settingsCategorySurface);
-            Grid shell = new Grid(); shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid shell = new Grid();
+            KeyboardNavigation.SetTabNavigation(shell, KeyboardNavigationMode.Cycle);
+            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             shell.RowDefinitions.Add(new RowDefinition()); settingsCategorySurface.Child = shell;
             Grid header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             header.ColumnDefinitions.Add(new ColumnDefinition()); header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            settingsCategoryTitle = new TextBlock { FontSize = 18.5, FontWeight = FontWeights.Medium,
+            settingsCategoryTitle = new TextBlock { FontSize = 19, FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center };
             settingsCategoryTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
             header.Children.Add(settingsCategoryTitle);
             Button close = new Button { Content = UiGlyphs.Close(), Width = 32, Height = 32,
                 Style = Window.Resources["IconButton"] as Style, ToolTip = "返回设置总览" };
+            System.Windows.Automation.AutomationProperties.SetName(close, L("返回设置总览", "Back to settings"));
             close.Click += delegate { CloseSettingsCategory(); };
             Grid.SetColumn(close, 1); header.Children.Add(close); shell.Children.Add(header);
             settingsCategoryPages = new Grid(); Grid.SetRow(settingsCategoryPages, 1); shell.Children.Add(settingsCategoryPages);
@@ -2169,7 +2234,9 @@ namespace DesktopTodo
             {
                 Button entry;
                 if (!settingsCategoryButtons.TryGetValue(key, out entry)) continue;
-                ((TextBlock)((Grid)entry.Content).Children[0]).Text = Control<TextBlock>(key).Text;
+                string label = Control<TextBlock>(key).Text;
+                ((TextBlock)((Grid)entry.Content).Children[0]).Text = label;
+                System.Windows.Automation.AutomationProperties.SetName(entry, label);
             }
             if (currentSettingsCategory != null) settingsCategoryTitle.Text = Control<TextBlock>(currentSettingsCategory).Text;
         }
@@ -2566,7 +2633,9 @@ namespace DesktopTodo
         internal void RefreshImportedState()
         {
             completedVisibleLimit = CompletedPageSize;
-            State.Validate(); ApplyTheme(); RefreshTitle(); Refresh(); RefreshSettings();
+            State.Validate();
+            if (Window.Language.IetfLanguageTag != (IsEnglish ? "en-US" : "zh-CN")) ApplyLanguage();
+            ApplyTheme(); RefreshTitle(); Refresh(); RefreshSettings();
         }
         public void RestoreSession(TodoWindow previous)
         {

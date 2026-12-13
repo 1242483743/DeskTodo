@@ -32,6 +32,13 @@ namespace DesktopTodo
         internal static readonly Geometry ClosedShackleGeometry = FrozenGeometry(ClosedShackle);
         private static Geometry FrozenGeometry(string data)
         { Geometry geometry = Geometry.Parse(data); geometry.Freeze(); return geometry; }
+        internal static FrameworkElement MenuIcon(string data)
+        {
+            Grid icon = (Grid)Icon(data, 1.2);
+            ((Path)icon.Children[0]).SetResourceReference(Path.StrokeProperty, "MutedBrush");
+            return icon;
+        }
+
         internal static FrameworkElement Plus()
         { return Icon("M 8,2 L 8,14 M 2,8 L 14,8"); }
         internal const string TrashData = "M 4,5.25 L 12,5.25 M 6.25,3.5 L 9.75,3.5 M 5.15,6.75 L 5.55,12.2 Q 5.6,12.8 6.25,12.8 L 9.75,12.8 Q 10.4,12.8 10.45,12.2 L 10.85,6.75";
@@ -46,6 +53,17 @@ namespace DesktopTodo
         internal static FrameworkElement VerticalDots()
         { return Icon("M 8,4 v .1 M 8,8 v .1 M 8,12 v .1", 1.7); }
         // The stroke bounds, not the font's line box, are centred at (8, 8).
+        internal static FrameworkElement SettingsIcon(string section)
+        {
+            switch (section)
+            {
+                case "BasicSectionLabel": return Icon("M 2,3 H 14 V 11 H 2 Z M 6,14 H 10 M 8,11 V 14");
+                case "CustomSectionLabel": return Icon("M 2,4 H 14 M 2,8 H 14 M 2,12 H 14 M 6,2 V 6 M 10,6 V 10 M 5,10 V 14");
+                case "ThemeLabel": return Icon("M 8,2 A 6,6 0 1 0 8,14 Z M 8,2 A 6,6 0 0 1 8,14");
+                case "LanSectionLabel": return Icon("M 6,2.5 H 10 V 6 H 6 Z M 8,6 V 9 M 4,11 V 9 H 12 V 11 M 2.5,11 H 5.5 V 14 H 2.5 Z M 10.5,11 H 13.5 V 14 H 10.5 Z");
+                default: return Icon("M 2.5,3 H 13.5 V 6 H 2.5 Z M 3.5,6 V 13 H 12.5 V 6 M 6.5,9 H 9.5");
+            }
+        }
         internal const string ChevronRight = "M 6.25,4.5 L 9.75,8 L 6.25,11.5";
         internal const string ChevronDown = "M 4.5,6.25 L 8,9.75 L 11.5,6.25";
         internal static FrameworkElement Chevron(bool collapsed)

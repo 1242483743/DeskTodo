@@ -1,23 +1,25 @@
 <p align="center"><img src="图标/待办软件内图标.png" width="76" alt="DeskTodo 图标"></p>
 <h1 align="center">DeskTodo</h1>
 
-<p align="center"><img src="docs/media/v1.78/main-light.png" width="225" alt="DeskTodo v1.78 浅色主页：按工作和生活分组"> <img src="docs/media/v1.78/main-dark.png" width="225" alt="DeskTodo v1.78 深色主页：同一份演示清单"></p>
+<p align="center"><img src="docs/media/v1.82/main-light.png" width="225" alt="DeskTodo v1.82 浅色主页：按工作和生活分组"> <img src="docs/media/v1.82/main-dark.png" width="225" alt="DeskTodo v1.82 深色主页：同一份演示清单"></p>
 
 <p align="center">一张安静留在桌面上的待办卡片。把事情记下来，按自己的节奏完成。</p>
 <p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.78">GitHub 下载版 v1.78</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
 <p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-Setup-v1.78.exe">下载安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-v1.78.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a></p>
 
-## 界面实拍 · v1.78
+## 界面实拍 · v1.82
+
+[查看新版设置界面](docs/media/v1.82/settings-overview.png) · [查看 v1.82 改动](docs/releases/v1.82.md)
 
 DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上，不用先打开一个大窗口：直接新增、按组整理、勾选完成，也可以给单条待办设提醒。
 
-### 实际操作：新增待办 → 勾选完成 → 查看已完成
+### 以 v1.78 为例，新增待办 → 勾选完成 → 查看已完成
 
 <p align="center"><img src="docs/media/v1.78/quick-demo.gif" width="330" alt="录屏：新增一条待办，勾选另一条待办，再展开已完成列表"></p>
 
 <p align="center"><a href="docs/media/v1.78/completed.png">查看完成状态截图</a> · <a href="docs/media/v1.78/settings.png">查看设置界面截图</a></p>
 
-> 截图与动图来自 Windows 上运行的 **v1.78**，使用独立演示数据，不含个人待办。当前 [GitHub 安装版和便携版](https://github.com/1242483743/DeskTodo/releases/tag/v1.78)也均为 **v1.78**。
+> 上方动图和完成状态示例来自 **v1.78**，页首深浅色主页和新版设置截图来自 **v1.82**，使用独立演示数据，不含个人待办。当前 [GitHub 安装版和便携版](https://github.com/1242483743/DeskTodo/releases/tag/v1.78)也均为 **v1.78**。
 
 ## 能做什么
 

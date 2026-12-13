@@ -197,7 +197,7 @@ namespace DesktopTodo
             double width = Control<FrameworkElement>("DragHeader").ActualWidth;
             if (width <= 0) return;
             // Optional window buttons must not overlap the title on narrow cards.
-            double available = width - Control<StackPanel>("HeaderActions").ActualWidth - 46;
+            double available = width - Control<StackPanel>("HeaderActions").ActualWidth - 50;
             Control<FrameworkElement>("HeaderTitleSlot").Width = Math.Max(0, Math.Min(126, available));
         }
         private Button FeatureButton(string zh, string en, Action click)
@@ -205,7 +205,7 @@ namespace DesktopTodo
             Button button = new Button { Content = L(zh, en), Tag = new[] { zh, en },
                 Style = Window.Resources["ActionButton"] as Style, FontSize = 13, FontWeight = FontWeights.Medium,
                 Margin = new Thickness(0, 0, 0, 8) };
-            AddSettingsFocusOutline(button);
+
             button.Click += delegate { click(); }; return button;
         }
         private StackPanel CollapseAdvanced(StackPanel parent, string zh, string en)
@@ -217,7 +217,7 @@ namespace DesktopTodo
             Button button = FeatureButton(zh + "  ›", en + "  ›", delegate
             {
                 bool opening = !reveal.IsExpanded;
-                reveal.SetExpanded(opening, parent.IsVisible && MotionEnabled, opening ? 320 : 210);
+                reveal.SetExpanded(opening, parent.IsVisible && MotionEnabled, opening ? 255 : 175);
             });
             advancedButtons.Add(button); parent.Children.Add(button); parent.Children.Add(reveal); return content;
         }

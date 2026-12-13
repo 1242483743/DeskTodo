@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -7,6 +6,7 @@ using System.Resources;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace DesktopTodo
 {
@@ -34,12 +34,24 @@ namespace DesktopTodo
         private static void CheckTypography(string directory)
         {
             Check(!HasPackagedFonts(), "正式程序未内嵌字体文件");
-            var unified = new FontFamily("Microsoft YaHei UI");
+            var chinese = new FontFamily("Microsoft YaHei UI");
+            var latin = new FontFamily("Segoe UI");
             foreach (double dpi in new[] { 1.25, 1.75 })
             foreach (FontWeight weight in new[] { FontWeights.Normal, FontWeights.Medium, FontWeights.SemiBold })
             {
-                Check(SameGlyphMetrics("核对 BOM 012345 / 09:48", UiTypography.InterfaceFamily, unified, dpi, weight),
-                    "混排的中文、英数使用同一套微软雅黑 UI 字形，缩放比例=" + dpi + "，字重=" + weight);
+                GlyphTypeface chineseFace, latinFace;
+                bool resolved = new Typeface(chinese, FontStyles.Normal, weight, FontStretches.Normal).TryGetGlyphTypeface(out chineseFace) &
+                    new Typeface(latin, FontStyles.Normal, weight, FontStretches.Normal).TryGetGlyphTypeface(out latinFace);
+                var label = new TextBlock { Text = "核对 BOM 102.5", FontFamily = UiTypography.InterfaceFamily, FontSize = 14, FontWeight = weight };
+                VisualTreeHelper.SetRootDpi(label, new DpiScale(dpi, dpi));
+                var size = new Size(250, 36);
+                label.Measure(size); label.Arrange(new Rect(size));
+                var raster = new RenderTargetBitmap((int)(size.Width * dpi), (int)(size.Height * dpi), 96 * dpi, 96 * dpi, PixelFormats.Pbgra32);
+                raster.Render(label);
+                var faces = DrawnFontUris(VisualTreeHelper.GetDrawing(label)).Distinct().ToArray();
+                Check(resolved && faces.Contains(chineseFace.FontUri) && faces.Contains(latinFace.FontUri) && faces.Length == 2,
+                    "混排字形使用微软雅黑 UI 和 Segoe UI，缩放比例=" + dpi + "，字重=" + weight +
+                    "，实际字形文件=" + String.Join(", ", faces.Select(uri => uri.Segments.Last())));
             }
 
             var state = new AppState { Language = "zh-CN", DesktopMode = false, Locked = false, Width = 320, Height = 470,
@@ -100,17 +112,14 @@ namespace DesktopTodo
             return false;
         }
 
-        private static bool SameGlyphMetrics(string text, FontFamily actual, FontFamily expected, double dpi, FontWeight weight)
+        private static System.Collections.Generic.IEnumerable<Uri> DrawnFontUris(Drawing drawing)
         {
-            Func<FontFamily, Rect> ink = delegate(FontFamily family)
-            {
-                var formatted = new FormattedText(text, CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight,
-                    new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal), 14, Brushes.Black, dpi);
-                return formatted.BuildGeometry(new Point()).Bounds;
-            };
-            Rect a = ink(actual), b = ink(expected);
-            return !a.IsEmpty && !b.IsEmpty && Math.Abs(a.X - b.X) < .02 && Math.Abs(a.Y - b.Y) < .02 && Math.Abs(a.Width - b.Width) < .02 &&
-                Math.Abs(a.Height - b.Height) < .02;
+            var run = drawing as GlyphRunDrawing;
+            if (run != null) yield return run.GlyphRun.GlyphTypeface.FontUri;
+            var group = drawing as DrawingGroup;
+            if (group == null) yield break;
+            foreach (Drawing child in group.Children)
+                foreach (Uri face in DrawnFontUris(child)) yield return face;
         }
     }
 }

@@ -40,7 +40,7 @@ namespace DesktopTodo
             BeginAnimation(FractionProperty, null);
             SetValue(FractionProperty, start);
             var reveal = new DoubleAnimation(start, end, TimeSpan.FromMilliseconds(Math.Max(60, milliseconds * Math.Abs(end - start))))
-            { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut } };
+            { EasingFunction = new QuadraticEase { EasingMode = expanded ? EasingMode.EaseOut : EasingMode.EaseInOut } };
             reveal.Completed += delegate { if (version == token) Complete(); };
             BeginAnimation(FractionProperty, reveal);
         }
