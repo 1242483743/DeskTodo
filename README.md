@@ -4,8 +4,8 @@
 <p align="center"><img src="docs/media/v1.82/main-light.png" width="225" alt="DeskTodo v1.82 浅色主页：按工作和生活分组"> <img src="docs/media/v1.82/main-dark.png" width="225" alt="DeskTodo v1.82 深色主页：同一份演示清单"></p>
 
 <p align="center">一张安静留在桌面上的待办卡片。把事情记下来，按自己的节奏完成。</p>
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.78">GitHub 下载版 v1.78</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-Setup-v1.78.exe">下载安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-v1.78.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a></p>
+<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.82">GitHub 下载版 v1.82</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
+<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.82/DeskTodo-Setup-v1.82.exe">下载安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.82/DeskTodo-v1.82.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a></p>
 
 ## 界面实拍 · v1.82
 
@@ -19,7 +19,7 @@ DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上�
 
 <p align="center"><a href="docs/media/v1.78/completed.png">查看完成状态截图</a> · <a href="docs/media/v1.78/settings.png">查看设置界面截图</a></p>
 
-> 上方动图和完成状态示例来自 **v1.78**，页首深浅色主页和新版设置截图来自 **v1.82**，使用独立演示数据，不含个人待办。当前 [GitHub 安装版和便携版](https://github.com/1242483743/DeskTodo/releases/tag/v1.78)也均为 **v1.78**。
+> 上方动图和完成状态示例来自 **v1.78**，页首深浅色主页和新版设置截图来自 **v1.82**，使用独立演示数据，不含个人待办。当前 [GitHub 安装版和便携版](https://github.com/1242483743/DeskTodo/releases/tag/v1.82)均为 **v1.82**。
 
 ## 能做什么
 
@@ -54,9 +54,9 @@ DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上�
 
 | 下载文件 | 用途 |
 | --- | --- |
-| [DeskTodo-Setup-v1.78.exe](https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-Setup-v1.78.exe) | 推荐：带安装向导、开始菜单及可选桌面快捷方式 |
-| [DeskTodo-v1.78.zip](https://github.com/1242483743/DeskTodo/releases/download/v1.78/DeskTodo-v1.78.zip) | 免安装：完整解压后运行 `DeskTodo.exe`，保留旁边的配置文件 |
-| [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.78/SHA256SUMS.txt) | 核对安装包和免安装包是否下载完整 |
+| [DeskTodo-Setup-v1.82.exe](https://github.com/1242483743/DeskTodo/releases/download/v1.82/DeskTodo-Setup-v1.82.exe) | 推荐：带安装向导、开始菜单及可选桌面快捷方式 |
+| [DeskTodo-v1.82.zip](https://github.com/1242483743/DeskTodo/releases/download/v1.82/DeskTodo-v1.82.zip) | 免安装：完整解压后运行 `DeskTodo.exe`，保留旁边的配置文件 |
+| [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.82/SHA256SUMS.txt) | 核对安装包和免安装包是否下载完整 |
 
 系统要求：Windows 10 / 11 **64 位**，.NET Framework **4.8**。
 
@@ -100,7 +100,8 @@ src/                    应用源码、WPF 界面与自检
 installer/              安装器源码与界面
 图标/                   程序和软件内图标资源
 docs/images/            v1.50 演示截图
-docs/media/v1.78/       v1.78 界面实拍与操作演示
+docs/media/v1.82/       v1.82 主页和设置实拍
+docs/media/v1.78/       v1.78 操作演示
 build.ps1               编译应用
 build-setup.ps1         构建安装包
 build-icon.ps1          导出多尺寸透明 ICO
