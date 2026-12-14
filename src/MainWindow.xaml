@@ -163,32 +163,41 @@
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="Surface" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Background="Transparent" CornerRadius="8" Padding="4"><local:InkContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.82"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="ThemeChoice" TargetType="RadioButton">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontSize" Value="11"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Margin" Value="0,0,7,7"/>
-      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Grid UseLayoutRounding="False" SnapsToDevicePixels="False">
-          <Border x:Name="Choice" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="10,9,4,9">
-            <StackPanel x:Name="ThemeChoiceContent" Orientation="Horizontal" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
-              <Grid Width="15" Height="15" Margin="0,0,6,0" VerticalAlignment="Center">
-                <Ellipse Fill="{TemplateBinding Tag}"/>
-                <Ellipse x:Name="SelectedDot" Visibility="Collapsed" Fill="{DynamicResource AccentBrush}"/>
-                <Path x:Name="SelectedTick" Data="M 3.75,7.6 L 6.25,10 L 11.2,5" Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="1.45" Visibility="Collapsed"/>
-              </Grid>
-              <local:InkContentPresenter VerticalAlignment="Center"/>
-            </StackPanel>
-          </Border>
-          <Border x:Name="ChoiceFocus" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.4" Margin="-2.7" CornerRadius="10" Visibility="Collapsed" IsHitTestVisible="False"/>
-        </Grid>
+        <Border x:Name="Choice" Background="Transparent" CornerRadius="6" Padding="0,7">
+          <StackPanel x:Name="ThemeChoiceContent" HorizontalAlignment="Center">
+            <Grid Width="30" Height="30" Margin="0,0,0,4">
+              <Ellipse x:Name="Ring" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" Visibility="Hidden"/>
+              <Ellipse x:Name="Swatch" Fill="{TemplateBinding Tag}" Margin="4"/>
+              <Path x:Name="SelectedTick" Data="M 10,15 L 14,19 L 20,12" Stroke="#182126" StrokeThickness="1.6" Visibility="Hidden"/>
+            </Grid>
+            <Viewbox StretchDirection="DownOnly" Height="16" Margin="2.5,0" HorizontalAlignment="Center">
+              <local:InkContentPresenter x:Name="Label" HorizontalAlignment="Center"/>
+            </Viewbox>
+          </StackPanel>
+        </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="HorizontalContentAlignment" Value="Center"><Setter TargetName="Choice" Property="Padding" Value="4,9"/></Trigger>
+          <Trigger Property="Content" Value="Soft white"><Setter TargetName="Label" Property="Content" Value="White"/></Trigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
           <Trigger Property="IsChecked" Value="True">
-            <Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-            <Setter TargetName="SelectedDot" Property="Visibility" Value="Visible"/>
+            <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
             <Setter TargetName="SelectedTick" Property="Visibility" Value="Visible"/>
           </Trigger>
-          <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True"/><Condition Property="local:FocusCues.Keyboard" Value="True"/></MultiTrigger.Conditions><Setter TargetName="ChoiceFocus" Property="Visibility" Value="Visible"/></MultiTrigger>
+          <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True">
+            <Setter TargetName="SelectedTick" Property="Stroke" Value="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"/>
+          </DataTrigger>
+          <MultiTrigger>
+            <MultiTrigger.Conditions>
+              <Condition Property="IsKeyboardFocused" Value="True"/>
+              <Condition Property="local:FocusCues.Keyboard" Value="True"/>
+            </MultiTrigger.Conditions>
+            <Setter TargetName="Choice" Property="Background" Value="{DynamicResource HoverBrush}"/>
+            <Setter TargetName="Label" Property="TextElement.FontWeight" Value="Bold"/>
+          </MultiTrigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -430,8 +439,8 @@
           </Grid>
           <Border Height="1" Background="{DynamicResource LineBrush}" Margin="10,14,10,18"/>
           <TextBlock x:Name="ThemeLabel" Text="主题颜色" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="10,0,0,10"/>
-          <RadioButton x:Name="ThemeGraphite" GroupName="Theme" Content="柔白" Style="{StaticResource ThemeChoice}" Margin="10,0,10,8" HorizontalContentAlignment="Center" AutomationProperties.Name="柔白"/>
-          <UniformGrid x:Name="ThemeGrid" Columns="3" Rows="2" Margin="10,0,3,2">
+          <UniformGrid x:Name="ThemeGrid" Columns="7" Rows="1" Margin="4,0,4,6" UseLayoutRounding="False">
+            <RadioButton x:Name="ThemeGraphite" GroupName="Theme" Content="柔白" Style="{StaticResource ThemeChoice}" AutomationProperties.Name="柔白"/>
             <RadioButton x:Name="ThemeForest" GroupName="Theme" Content="灰绿" Tag="#3B795C" Style="{StaticResource ThemeChoice}" AutomationProperties.Name="灰绿"/>
             <RadioButton x:Name="ThemeOcean" GroupName="Theme" Content="浅蓝" Tag="#3E7188" Style="{StaticResource ThemeChoice}" AutomationProperties.Name="浅蓝"/>
             <RadioButton x:Name="ThemeCoral" GroupName="Theme" Content="浅粉" Tag="#D46F5C" Style="{StaticResource ThemeChoice}" AutomationProperties.Name="浅粉"/>

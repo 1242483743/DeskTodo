@@ -790,10 +790,10 @@ namespace DesktopTodo
                     "七套主题均提供完整深浅调色板和设置入口");
                 UniformGrid themeGrid = view.Control<UniformGrid>("ThemeGrid");
                 view.Window.UpdateLayout();
-                Check(themeGrid.Columns == 3 && themeGrid.Rows == 2 && themeGrid.Children.Count == 6 &&
+                Check(themeGrid.Columns == 7 && themeGrid.Rows == 1 && themeGrid.Children.Count == 7 &&
                     themeGrid.Children.Cast<FrameworkElement>().Select(child => child.ActualWidth).Max() -
                     themeGrid.Children.Cast<FrameworkElement>().Select(child => child.ActualWidth).Min() < 0.1,
-                    "六套主题固定为三列两行，名称不挤乱列宽");
+                    "七套主题固定为一行，名称不挤乱列宽");
                 view.OpenSettingsCategory("CustomSectionLabel");
                 view.SettingsCategoryScroll.ScrollToEnd(); view.Window.UpdateLayout();
                 Render(view, Path.Combine(directory, "settings-language-opacity.png"));

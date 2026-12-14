@@ -50,14 +50,15 @@ namespace DesktopTodo
                 appearance.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent });
                 appearance.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 view.CheckSettingsCategoryEntrance(directory, check);
-                var defaultTheme = view.Control<RadioButton>("ThemeGraphite");
-                var defaultContent = (FrameworkElement)defaultTheme.Template.FindName("ThemeChoiceContent", defaultTheme);
-                var otherTheme = view.Control<RadioButton>("ThemeForest");
-                var otherContent = (FrameworkElement)otherTheme.Template.FindName("ThemeChoiceContent", otherTheme);
-                Rect centered = defaultContent.TransformToVisual(defaultTheme).TransformBounds(new Rect(defaultContent.RenderSize));
-                Rect leading = otherContent.TransformToVisual(otherTheme).TransformBounds(new Rect(otherContent.RenderSize));
-                check(centered.Width > 0 && Math.Abs(centered.Left + centered.Width / 2 - defaultTheme.ActualWidth / 2) < 1 &&
-                    leading.Left < 15, "The soft-white dot and label are centered together while the grid chips remain leading-aligned.");
+                var choices = view.Control<UniformGrid>("ThemeGrid").Children.Cast<RadioButton>().ToArray();
+                check(choices.Length == 7 && choices.All(choice => {
+                    var content = (FrameworkElement)choice.Template.FindName("ThemeChoiceContent", choice);
+                    Rect bounds = content.TransformToVisual(choice).TransformBounds(new Rect(content.RenderSize));
+                    return bounds.Width > 0 && Math.Abs(bounds.Left + bounds.Width / 2 - choice.ActualWidth / 2) < 1 &&
+                        ((FrameworkElement)choice.Template.FindName("Ring", choice)).IsVisible == (choice.IsChecked == true) &&
+                        ((FrameworkElement)choice.Template.FindName("SelectedTick", choice)).IsVisible == (choice.IsChecked == true);
+                }), "All seven swatches are centered and only the active swatch shows a ring and check.");
+                SaveMorphFrame(view.Window, directory, "palette.png");
 
                 view.settingsCategoryCloseButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 check(view.settingsCategoryClosing && view.CategoryDialogOpen &&
