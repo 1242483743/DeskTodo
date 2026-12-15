@@ -1,79 +1,70 @@
-<p align="center"><img src="图标/待办软件内图标.png" width="76" alt="DeskTodo 图标"></p>
+<p align="center"><img src="图标/待办软件图标-透明.png" width="72" alt="DeskTodo 图标"></p>
 <h1 align="center">DeskTodo</h1>
+<p align="center"><strong>待办，就放在桌面上。</strong><br>想起就记，做完就勾。不用登录，不必先打开一个大窗口。</p>
 
-<p align="center"><img src="docs/media/v1.82/main-light.png" width="225" alt="DeskTodo v1.82 浅色主页：按工作和生活分组"> <img src="docs/media/v1.82/main-dark.png" width="225" alt="DeskTodo v1.82 深色主页：同一份演示清单"></p>
+<p align="center"><a href="docs/media/v1.83/light.png"><img src="docs/media/v1.83/light.png" width="31%" alt="DeskTodo v1.83 浅色分组清单"></a> <a href="docs/media/v1.83/glass.png"><img src="docs/media/v1.83/glass.png" width="31%" alt="DeskTodo v1.83 桌面毛玻璃"></a> <a href="docs/media/v1.83/night.png"><img src="docs/media/v1.83/night.png" width="31%" alt="DeskTodo v1.83 深色分组清单"></a></p>
 
-<p align="center">一张安静留在桌面上的待办卡片。把事情记下来，按自己的节奏完成。</p>
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/tag/v1.83">GitHub 下载版 v1.83</a> · Windows 10 / 11 x64 · <a href="LICENSE">MIT 开源</a> · 默认本地保存，无需账号</p>
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-Setup-v1.83.exe">下载安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-v1.83.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a></p>
+<p align="center">浅色、毛玻璃和深色，同一份演示清单。</p>
 
-## 界面实拍 · v1.82
+<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-Setup-v1.83.exe"><strong>下载安装版</strong></a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-v1.83.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a><br>Windows 10 / 11 x64 · .NET Framework 4.8 · 免费开源</p>
 
-[查看新版设置界面](docs/media/v1.82/settings-overview.png) · [查看 v1.82 改动](docs/releases/v1.82.md)
+## 把要做的事留在桌面
 
-DeskTodo 是一款 Windows 桌面待办工具。把今天的事留在桌面上，不用先打开一个大窗口：直接新增、按组整理、勾选完成，也可以给单条待办设提醒。
+DeskTodo 默认嵌入 Windows 桌面。工作时其他窗口照常盖住它，按 Win+D 回到桌面就能看清单。也可以改用普通窗口，调整位置和大小、锁定卡片，或用托盘和悬浮图标找回。
 
-### 以 v1.78 为例，新增待办 → 勾选完成 → 查看已完成
+### 选分组 → 新增待办 → 勾选完成
 
-<p align="center"><img src="docs/media/v1.78/quick-demo.gif" width="330" alt="录屏：新增一条待办，勾选另一条待办，再展开已完成列表"></p>
+<p align="center"><a href="docs/media/v1.83/workflow.gif"><img src="docs/media/v1.83/workflow.gif" width="338" alt="实拍动图：选择展览筹备组、添加预约海报印刷、勾选已完成事项"></a></p>
 
-<p align="center"><a href="docs/media/v1.78/completed.png">查看完成状态截图</a> · <a href="docs/media/v1.78/settings.png">查看设置界面截图</a></p>
+## 功能一览
 
-> 上方动图和完成状态示例来自 **v1.78**，页首深浅色主页和新版设置截图来自 **v1.82**，使用独立演示数据，不含个人待办。当前 [GitHub 安装版和便携版](https://github.com/1242483743/DeskTodo/releases/tag/v1.83)均为 **v1.83**。
-
-[查看 v1.83 源码更新说明](docs/releases/v1.83.md)
-
-## 能做什么
-
-- **桌面上的待办卡片**：可嵌入桌面，也可作为独立窗口；支持拖动、八方向调整大小、锁定，以及可贴边半隐藏的悬浮入口。
-- **把事情分好组**：创建、重命名、置顶、折叠分组；在主页直接将事项拖到其他组，拖动整组调整顺序，也可关闭分组后自由排序。
-- **清单操作顺手**：勾选完成、双击编辑、点击编辑框外确认；支持置顶、时间升降序、手动排序、删除撤销与二次确认清空已完成。
-- **每件事独立提醒**：为单条待办设置间隔提醒或每天指定时间提醒，支持稍后提醒；提醒需软件持续运行。
-- **外观随你调整**：石墨、森屿、海盐等七套低饱和主题，均支持浅色与深色；可修改透明度、名称、界面按钮以及事项时间、月日显示。
-- **双屏使用更协调**：处理不同缩放比例的跨屏移动；可选“仅连接副屏时自启”，在所选副屏恢复上次位置，此选项默认关闭。
-- **本地保存与备份**：自动保存、导入导出 JSON 备份、托盘与开机自启、可自定义全局快捷键。
-- **少停顿、少打扰**：普通待办操作合并到后台保存，已完成历史每批加载 50 条，搜索仍覆盖完整数据；成功短提示不打断操作，手动清空最近删除前生成完整备份。
-- **可选局域网管理**：同一可信局域网内，管理员可通过管理口令查看和维护多个用户的共享待办、分组和提醒；共享默认关闭，无需公网服务器。
-
-<p align="center"><img src="docs/images/groups.png" width="330" alt="v1.50 分组管理与拖动把手"> <img src="docs/images/reminder.png" width="330" alt="v1.50 单条事项的独立提醒设置"></p>
-<p align="center">分组管理与独立提醒</p>
-
-<p align="center"><img src="docs/images/settings-overview.png" width="330" alt="v1.50 设置分类总览"> <img src="docs/images/settings-theme.png" width="330" alt="v1.50 外观、主题颜色和透明度设置"></p>
-<p align="center">设置分类与主题偏好</p>
-
-## 历史版本：v1.50 更新记录
-
-- **TUN 与局域网共存**：按每个可用局域网网卡分别发送搜索并重试，不再依赖默认广播路由；发现回复及后续连接使用匹配的局域网接口。
-- **不改代理或系统配置**：过滤常见 fake-IP/未连接地址，保留原有管理口令和协议。若代理严格路由阻止局域网，仍需在代理中允许局域网直连，软件不会绕过其拦截策略。
-- **包含 v1.49 体验改进**：普通操作后台保存、已完成历史分页、完整数据搜索、非阻塞成功提示及清空最近删除前备份。
-- **包含 v1.47–v1.48 修复**：搜索、最近删除、历史备份，以及移动闪烁、按钮间距和 TLS 更新连接修复。
-
-应用与安装器均进行隔离回归，包含多网卡路由绑定、UDP 丢包重试、保存竞态、跨屏、拖动、提醒和安装回滚。启用 TUN 的实机环境已通过真实 WLAN 发现另一台电脑；没有读取对方待办，不代表已完成双方授权后的全部联机操作验证。实际表现仍取决于网络、代理策略与设备配置。
-
-从 v1.22 升级还包含新的视觉配色、分组拖放、局域网管理、全局快捷键、副屏启动条件及混合 DPI 修复等后续改进，详见[使用说明](使用说明.md)。
-
-## 下载与安装
-
-| 下载文件 | 用途 |
+| 想做什么 | DeskTodo 怎么帮你 |
 | --- | --- |
-| [DeskTodo-Setup-v1.83.exe](https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-Setup-v1.83.exe) | 推荐：带安装向导、开始菜单及可选桌面快捷方式 |
-| [DeskTodo-v1.83.zip](https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-v1.83.zip) | 免安装：完整解压后运行 `DeskTodo.exe`，保留旁边的配置文件 |
-| [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.83/SHA256SUMS.txt) | 核对安装包和免安装包是否下载完整 |
+| 快速记下、改一下、勾掉 | Enter 添加，Ctrl+Enter 换行；双击编辑，支持复制、置顶、Ctrl+F 搜索事项或组名，以及查看清单完成进度。已完成可展开、恢复或清空。 |
+| 按项目组织 | 新建、改名、置顶、折叠分组；拖动调整顺序或跨组移动。关掉分组显示不会丢失原归属。 |
+| 让某一条待办准时出现 | 每条事项可设间隔提醒、每天定时，或同时开启；到期可推迟 10 分钟；隐藏到托盘仍会提醒。 |
+| 让卡片融入桌面 | 七种主题都支持浅色、深色；可调透明度和毛玻璃，也能改标题、时间显示和界面按钮。 |
+| 适配自己的桌面习惯 | 各显示器可记住自己的布局；支持开机自启、扩展桌面下等副屏出现再启动，以及可自定义的全局快捷键。 |
+| 误删后找回来 | 自动保存在本机；删除后 10 秒内可撤销，之后可到「最近删除」恢复。自动历史备份最多保留 30 份，另支持手动备份及 JSON 导入、导出。导入会替换当前清单。 |
+| 从软件里检查更新 | 设置 → 数据与管理 → 检查更新；确认下载后才下载、校验和安装。 |
+| 在同一局域网协作 | 对方主动开启并提供口令后，管理员可查看、添加、编辑、勾选、排序或设置提醒。默认关闭，不需要公网服务器。 |
 
-系统要求：Windows 10 / 11 **64 位**，.NET Framework **4.8**。
+## 七种颜色，不只一个浅色和深色
 
-首次安装可选择路径，默认 `C:\Program Files\DeskTodo`；下一页选择开始菜单和桌面快捷方式。写入受保护目录时，Windows 会请求管理员权限。
+柔白、灰绿、浅蓝、浅粉、浅棕、青绿、淡紫，每种都能搭配浅色或深色。桌面毛玻璃取当前位置的壁纸做模糊；壁纸不可读时用主题背景。
 
-**覆盖更新前，请先保存正在编辑的内容并退出旧版，再安装到原位置。** 安装器会检测已有安装并保留本机待办数据。建议先从软件设置中导出一份备份。
+<p align="center"><a href="docs/media/v1.83/palette.png"><img src="docs/media/v1.83/palette.png" width="335" alt="七种主题名称及青绿选中状态"></a> <a href="docs/media/v1.83/themes.gif"><img src="docs/media/v1.83/themes.gif" width="335" alt="实拍动图：切换七种主题颜色"></a></p>
 
-GitHub 自动生成的 `Source code (zip)` / `Source code (tar.gz)` 是源码归档，**不是可直接运行的软件**。完整新版源码见 `main` 分支和对应版本标签。安装包未提供数字签名，文件哈希用于一致性校验，不代表数字签名。
+## 每条待办都有自己的提醒
 
-## 数据与使用边界
+同一条可同时设「每隔多久」和「每天几点」。例如每 90 分钟提醒一次，另在每天 09:30 提醒；到期可以点「10 分钟后提醒」。
 
-- 默认无需账号，待办只保存在本机；本地使用不依赖公网服务器。
-- 只有主动启用局域网共享，持有本机管理口令的管理员才能在同一局域网内读取或修改共享待办。请仅在可信网络使用，不要将端口映射到公网，也不要向无关人员分享管理口令。
-- 关闭共享不影响本地待办。新旧版本协同使用时，建议管理员端与用户端均升级到最新版。
-- 隐藏到托盘仍可提醒；完全退出、电脑关机时无法提醒。删除、导入和升级前，建议定期导出备份。
+<p align="center"><a href="docs/media/v1.83/reminder.png"><img src="docs/media/v1.83/reminder.png" width="335" alt="待办预约海报印刷的每日 09:30 提醒"></a> <a href="docs/media/v1.83/backup.png"><img src="docs/media/v1.83/backup.png" width="335" alt="数据与管理：自动历史备份、最近删除和手动备份"></a></p>
+
+## 局域网管理：另一台电脑接到待办
+
+对方先在「设置 → 局域网管理」打开共享，只把 8 位管理口令给信任的人。管理员扫描并连接后，可以管理对方**整张清单**，不只是共享某一条；两边需在可信局域网内运行。下方动图用同一台电脑上的两个隔离实例演示同步。
+
+<p align="center"><a href="docs/media/v1.83/lan.gif"><img src="docs/media/v1.83/lan.gif" width="760" alt="实拍动图：左侧管理员添加并完成待办，右侧用户清单同步"></a></p>
+
+<details>
+<summary>查看更多界面</summary>
+
+<p align="center"><a href="docs/media/v1.83/groups.png"><img src="docs/media/v1.83/groups.png" width="31%" alt="分组管理"></a> <a href="docs/media/v1.83/search.png"><img src="docs/media/v1.83/search.png" width="31%" alt="主页搜索"></a> <a href="docs/media/v1.83/position.png"><img src="docs/media/v1.83/position.png" width="31%" alt="默认位置和大小"></a></p>
+
+以上截图和动图为 v1.83 的实际界面，使用独立演示数据。
+
+</details>
+
+## 三步开始
+
+1. 下载上面的安装版，或把免安装 ZIP **完整解压**后打开 `DeskTodo.exe`。
+2. 输入第一条待办，按 Enter；想分开记录工作和生活，可在输入框旁新建分组。
+3. 点击右上角打开设置，选颜色、打开毛玻璃，或调整卡片位置。提醒入口在单条待办的菜单里。
+
+更新前建议先备份，再退出旧版运行安装包。可在发布页下载 [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.83/SHA256SUMS.txt) 核对文件。GitHub 自动生成的 Source code 压缩包是源码，不是免安装版。
+
+> **关于数据：** 默认无需账户、离线可用，待办保存在本机。局域网管理只在可信专用网络内使用，不要做公网端口映射或公开口令。导出的 JSON 也可能包含管理口令，请勿公开分享。软件完全退出或电脑关机时不会提醒。更多细节见[使用说明](使用说明.md)。
 
 ## 从源码构建
 
@@ -102,6 +93,7 @@ src/                    应用源码、WPF 界面与自检
 installer/              安装器源码与界面
 图标/                   程序和软件内图标资源
 docs/images/            v1.50 演示截图
+docs/media/v1.83/       v1.83 主页功能截图与操作演示
 docs/media/v1.82/       v1.82 主页和设置实拍
 docs/media/v1.78/       v1.78 操作演示
 build.ps1               编译应用
