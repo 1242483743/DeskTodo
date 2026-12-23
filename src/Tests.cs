@@ -29,6 +29,7 @@ namespace DesktopTodo
             try
             {
                 Application app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                CheckTaskDisclosure185(directory);
                 WallpaperRefreshTests.Run(Check);
                 CheckTypography(directory);
                 CheckLanRouting50();
@@ -2514,6 +2515,50 @@ namespace DesktopTodo
                 reminder.Close();
             }
         }
+        private static void CheckTaskDisclosure185(string directory)
+        {
+            var state = new AppState { DesktopMode = false, Width = 430, Height = 720, Language = "zh-CN" };
+            TodoItem two = state.Add("第一行\n第二行");
+            TodoItem three = state.Add("一\n二\n三");
+            TodoItem six = state.Add("周会准备\n检查资料\n确认时间\n准备投影\n记录问题\n发送纪要");
+            TodoItem wrap = state.Add(new string('测', 38));
+            var view = new TodoWindow(state);
+            try
+            {
+                view.Window.Show(); AdvanceFrames(180);
+                var list = view.Control<StackPanel>("PendingList");
+                Func<TodoItem, Grid> row = task => list.Children.OfType<Grid>().Single(g => g.Tag == task);
+                Func<TodoItem, Button> button = task => row(task).Children.OfType<Button>().FirstOrDefault(b => Equals(b.Tag, "TaskFold") && b.IsVisible);
+                Check(button(two) == null && button(three) != null && button(six) != null && button(wrap) != null, "三行起显示收起按钮，含自动换行");
+                double full = row(six).ActualHeight;
+                button(six).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); AdvanceFrames(80);
+                Check(Math.Abs(row(six).ActualHeight - row(two).ActualHeight) < 2 && button(six) != null && six.Text.EndsWith("发送纪要"), "收起只保留两行，原文不变");
+                RenderLaidOutWindow(view.Window, Path.Combine(directory, "v185-fold.png"));
+                button(six).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); AdvanceFrames(80);
+                Check(Math.Abs(row(six).ActualHeight - full) < 2, "展开恢复原始高度");
+                button(wrap).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                view.Window.Width = 900; AdvanceFrames(100);
+                Check(button(wrap) == null, "拉宽后自动折行不足三行时隐藏按钮");
+                view.Window.Width = 430;
+                for (int i = 0; i < 20; ++i) state.Add("测试 " + i);
+                for (int i = 0; i < 7; ++i) state.Toggle(state.Add("完成 " + i));
+                view.Refresh(); AdvanceFrames(120);
+                var pending = view.Control<ScrollViewer>("PendingScroll");
+                var completed = view.Control<Expander>("CompletedSection");
+                foreach (double ratio in new[] { .5, 1.0, .8 })
+                {
+                    pending.ScrollToVerticalOffset(pending.ScrollableHeight * ratio); AdvanceFrames(90);
+                    Check(pending.VerticalOffset > 1, "展开前未完成列表已滚动");
+                    completed.IsExpanded = true;
+                    if (ratio == .8) { AdvanceFrames(50); completed.IsExpanded = false; AdvanceFrames(30); completed.IsExpanded = true; }
+                    AdvanceFrames(400);
+                    Check(pending.VerticalOffset < .5, "展开历史后未完成列表停在顶部");
+                    completed.IsExpanded = false; AdvanceFrames(250);
+                }
+            }
+            finally { view.Window.Close(); }
+        }
+
         private static void CheckFeishu38(string directory, string fixture)
         {
             AppState state = new AppState { Language = "zh-CN", DesktopMode = false, ThemeId = "ocean", Width = 640, Height = 1040 };

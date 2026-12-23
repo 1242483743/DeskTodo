@@ -16,7 +16,10 @@ namespace DesktopTodo
     {
         internal readonly Rectangle Bounds;
         internal readonly BitmapSource Image;
-        internal WallpaperTile(Rectangle bounds, BitmapSource image) { Bounds = bounds; Image = image; }
+        private readonly BitmapSource cloudLight, cloudDark;
+        internal WallpaperTile(Rectangle bounds, BitmapSource image, BitmapSource light = null, BitmapSource dark = null)
+        { Bounds = bounds; Image = image; cloudLight = light; cloudDark = dark; }
+        internal BitmapSource CloudImage(bool dark) { return (dark ? cloudDark : cloudLight) ?? Image; }
     }
 
     internal static class WallpaperTiles
@@ -37,6 +40,7 @@ namespace DesktopTodo
                     return new WallpaperTile[0];
                 var bounds = new List<Rectangle>();
                 var paths = new List<string>();
+                var scales = new List<double>();
                 for (uint i = 0; i < count; i++)
                 {
                     string id, path;
@@ -46,6 +50,7 @@ namespace DesktopTodo
                     desktop.GetWallpaper(id, out path);
                     bounds.Add(Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom));
                     paths.Add(path);
+                    scales.Add(MonitorDpi(rect));
                 }
                 if (bounds.Count == 0) return new WallpaperTile[0];
                 Rectangle span = bounds.Aggregate(Rectangle.Union);
@@ -57,7 +62,7 @@ namespace DesktopTodo
                     try
                     {
                         using (Image image = Image.FromFile(paths[i]))
-                            tiles.Add(CreateTile(image, bounds[i], span, placement, background));
+                            tiles.Add(CreateTile(image, bounds[i], span, placement, background, scales[i]));
                     }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
@@ -72,7 +77,16 @@ namespace DesktopTodo
             finally { if (desktop != null) Marshal.ReleaseComObject(desktop); }
         }
 
+        private static double MonitorDpi(Native.Rect monitor)
+        {
+            try { return Native.MonitorScale(Native.MonitorFor(monitor).Handle); }
+            catch (System.ComponentModel.Win32Exception) { return 1; }
+        }
+
         internal static WallpaperTile CreateTile(Image image, Rectangle monitor, Rectangle span, Placement placement, Color background)
+        { return CreateTile(image, monitor, span, placement, background, 1); }
+
+        internal static WallpaperTile CreateTile(Image image, Rectangle monitor, Rectangle span, Placement placement, Color background, double dpi)
         {
             double sampling = Math.Min(.25, 800.0 / Math.Max(monitor.Width, monitor.Height));
             int width = Math.Max(1, (int)Math.Round(monitor.Width * sampling));
@@ -117,7 +131,9 @@ namespace DesktopTodo
                 }
                 BitmapSource blurred = BitmapSource.Create(width, height, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, raster, width * 4);
                 blurred.Freeze();
-                return new WallpaperTile(monitor, blurred);
+                CloudGlassMaterial.Blur(raster, scratch, width, height, (double)width / monitor.Width, dpi, BoxBlur);
+                return new WallpaperTile(monitor, blurred, CloudGlassMaterial.Tone(raster, false, width, height),
+                    CloudGlassMaterial.Tone(raster, true, width, height));
             }
         }
 

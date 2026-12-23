@@ -64,6 +64,7 @@ namespace DesktopTodo
             PauseCompletedPage();
             int version = ++completedMotionVersion;
             bool opening = completedSection.IsExpanded;
+            if (opening && !CompactSearch) completedPendingScroll.ScrollToTop();
             bool canAnimate = completedDock.IsVisible && completedDock.ActualHeight > 0 && MotionEnabled;
             bool needsLayout = completedOffset == null;
             double start = needsLayout ? 0 : completedOffset.Y;
@@ -155,6 +156,8 @@ namespace DesktopTodo
                 PruneRowCache();
             }
             ReserveCompletedSpace();
+            // Commit the new viewport at the start of the list, even on a reversed transition.
+            if (completedSection.IsExpanded && !CompactSearch) completedPendingScroll.ScrollToTop();
         }
 
         private void PrepareCompletedPage(bool animate)

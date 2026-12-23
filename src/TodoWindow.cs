@@ -1737,7 +1737,8 @@ namespace DesktopTodo
             FormattedText text = new FormattedText(item.Text, Window.Language.GetSpecificCulture(), Window.FlowDirection,
                 new Typeface(Window.FontFamily, FontStyles.Normal, TaskWeight(item), FontStretches.Normal), UiTypography.TaskSize, Brushes.Black, dpi);
             text.MaxTextWidth = Math.Max(1, width - 28 - 32 - clockWidth); text.LineHeight = UiTypography.TaskLineHeight;
-            return Math.Max(38, text.Height + 18);
+            double height = foldedTasks.Contains(item.Id) ? Math.Min(text.Height, FoldedTextHeight) : text.Height;
+            return Math.Max(38, height + 18);
         }
         private void WireTaskDrag(Grid row, TodoItem item)
         {
@@ -1748,6 +1749,51 @@ namespace DesktopTodo
         }
         private static FontWeight TaskWeight(TodoItem item)
         { return item.Pinned && !item.IsCompleted ? FontWeights.SemiBold : FontWeights.Normal; }
+
+        private const double FoldedTextHeight = 2 * UiTypography.TaskLineHeight;
+        private readonly HashSet<string> foldedTasks = new HashSet<string>();
+
+        private void BindTaskFold(Grid row, TextBlock text, TodoItem item)
+        {
+            // Without trimming, WPF lays out the full text and clips it at MaxHeight.
+            // Its render height still tracks wrapping when the window is resized.
+            text.VerticalAlignment = VerticalAlignment.Top;
+            if (foldedTasks.Contains(item.Id)) text.MaxHeight = FoldedTextHeight;
+            Button toggle = null;
+            Action update = delegate
+            {
+                bool folded = foldedTasks.Contains(item.Id);
+                text.MaxHeight = folded ? FoldedTextHeight : double.PositiveInfinity;
+                FrameworkElement arrow = UiGlyphs.Chevron(false);
+                if (!folded)
+                {
+                    arrow.RenderTransformOrigin = new Point(.5, .5);
+                    arrow.RenderTransform = new RotateTransform(180);
+                }
+                toggle.Content = arrow;
+                string label = folded ? L("展开全文", "Show full task") : L("收起正文", "Collapse task text");
+                toggle.ToolTip = label;
+                System.Windows.Automation.AutomationProperties.SetName(toggle, label);
+            };
+            text.SizeChanged += delegate
+            {
+                bool multiline = text.ActualHeight > FoldedTextHeight + UiTypography.TaskLineHeight / 2;
+                if (multiline && toggle == null)
+                {
+                    toggle = new Button { Style = Window.Resources["IconButton"] as Style, Tag = "TaskFold",
+                        VerticalAlignment = VerticalAlignment.Top, Width = 28, Height = 24, Margin = new Thickness(4, 33, 0, 0) };
+                    toggle.Click += delegate
+                    {
+                        if (!foldedTasks.Remove(item.Id)) foldedTasks.Add(item.Id);
+                        update();
+                    };
+                    Grid.SetColumn(toggle, 4);
+                    update();
+                    row.Children.Add(toggle);
+                }
+                if (toggle != null) toggle.Visibility = multiline ? Visibility.Visible : Visibility.Collapsed;
+            };
+        }
 
         private Grid CreateRow(TodoItem item, bool wireDrag = true)
         {
@@ -1835,6 +1881,7 @@ namespace DesktopTodo
                 menu.PlacementTarget = more; menu.Placement = PlacementMode.Left; menu.IsOpen = true;
             };
             Grid.SetColumn(more, 4); row.Children.Add(more);
+            BindTaskFold(row, text, item);
             if (wireDrag) WireTaskDrag(row, item);
             return row;
         }
@@ -2090,7 +2137,7 @@ namespace DesktopTodo
         internal void RefreshOpacityLabel()
         {
             TextBlock label = Control<TextBlock>("WindowOpacityLabel");
-            string caption = Wallpaper.Active ? L("背景透明度", "Background opacity") : L("界面透明度", "Interface opacity");
+            string caption = Wallpaper.UsingCloudSurface ? L("背景透明度", "Background opacity") : L("界面透明度", "Interface opacity");
             if (label.Text != caption) label.Text = caption;
         }
         private void ShowMenu()
