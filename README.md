@@ -6,7 +6,7 @@
 
 <p align="center">浅色、毛玻璃和深色，同一份演示清单。</p>
 
-<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-Setup-v1.83.exe"><strong>下载安装版</strong></a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.83/DeskTodo-v1.83.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a><br>Windows 10 / 11 x64 · .NET Framework 4.8 · 免费开源</p>
+<p align="center"><a href="https://github.com/1242483743/DeskTodo/releases/download/v1.85/DeskTodo-Setup-v1.85.exe"><strong>下载安装版</strong></a> · <a href="https://github.com/1242483743/DeskTodo/releases/download/v1.85/DeskTodo-v1.85.zip">下载免安装版</a> · <a href="https://github.com/1242483743/DeskTodo/releases/latest">最新发布</a> · <a href="使用说明.md">使用说明</a><br>Windows 10 / 11 x64 · .NET Framework 4.8 · 免费开源</p>
 
 ## 把要做的事留在桌面
 
@@ -62,7 +62,7 @@ DeskTodo 默认嵌入 Windows 桌面。工作时其他窗口照常盖住它，�
 2. 输入第一条待办，按 Enter；想分开记录工作和生活，可在输入框旁新建分组。
 3. 点击右上角打开设置，选颜色、打开毛玻璃，或调整卡片位置。提醒入口在单条待办的菜单里。
 
-更新前建议先备份，再退出旧版运行安装包。可在发布页下载 [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.83/SHA256SUMS.txt) 核对文件。GitHub 自动生成的 Source code 压缩包是源码，不是免安装版。
+更新前建议先备份，再退出旧版运行安装包。可在发布页下载 [SHA256SUMS.txt](https://github.com/1242483743/DeskTodo/releases/download/v1.85/SHA256SUMS.txt) 核对文件。GitHub 自动生成的 Source code 压缩包是源码，不是免安装版。
 
 > **关于数据：** 默认无需账户、离线可用，待办保存在本机。局域网管理只在可信专用网络内使用，不要做公网端口映射或公开口令。导出的 JSON 也可能包含管理口令，请勿公开分享。软件完全退出或电脑关机时不会提醒。更多细节见[使用说明](使用说明.md)。
 
